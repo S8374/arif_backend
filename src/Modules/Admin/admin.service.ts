@@ -1,0 +1,652 @@
+import bcrypt from "bcrypt";
+import { Prisma, PrismaClient } from "@/prisma/generated/client";
+import { BadRequestError, ConflictError, NotFoundError } from "@/core/errors/AppError";
+
+export class AdminServices {
+  constructor(private readonly prisma: PrismaClient) {}
+
+  private toSlug(input: string, suffixPrefix = "item"): string {
+    const clean = input
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    return clean || `${suffixPrefix}-${Date.now().toString(36)}`;
+  }
+
+  private serializeProduct(p: any) {
+    return {
+      ...p,
+      category:
+        typeof p.category === "string" ? p.category : p.category?.name || "",
+      categorySlug: p.category?.slug || p.categorySlug || "",
+    };
+  }
+
+  public async getOverview() {
+    const [
+      siteConfig,
+      navbarItems,
+      marquees,
+      heroSlides,
+      sections,
+      categories,
+      products,
+      orders,
+      coupons,
+      users,
+      questions,
+      reviews,
+      recentActivities,
+      guestDeviceCount,
+    ] = await Promise.all([
+      this.prisma.siteConfig.findUnique({ where: { id: "default" } }),
+      this.prisma.navbarItem.findMany({
+        orderBy: { sortOrder: "asc" },
+        include: {
+          children: { orderBy: { sortOrder: "asc" } },
+        },
+      }),
+      this.prisma.marqueeItem.findMany({ orderBy: { sortOrder: "asc" } }),
+      this.prisma.heroSlide.findMany({ orderBy: { sortOrder: "asc" } }),
+      this.prisma.homeSection.findMany({ orderBy: { sortOrder: "asc" } }),
+      this.prisma.category.findMany({
+        orderBy: { sortOrder: "asc" },
+        include: { _count: { select: { products: true } } },
+      }),
+      this.prisma.product.findMany({
+        orderBy: { createdAt: "desc" },
+        include: { category: { select: { id: true, name: true, slug: true } } },
+      }),
+      this.prisma.order.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 100,
+        include: {
+          items: true,
+          user: {
+            select: {
+              id: true,
+              email: true,
+              firstName: true,
+              lastName: true,
+              phone: true,
+            },
+          },
+        },
+      }),
+      this.prisma.coupon.findMany({ orderBy: { createdAt: "desc" } }),
+      this.prisma.user.findMany({
+        where: { isDeleted: false },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          email: true,
+          phone: true,
+          firstName: true,
+          lastName: true,
+          displayName: true,
+          address: true,
+          role: true,
+          status: true,
+          lastLoginAt: true,
+          createdAt: true,
+          _count: {
+            select: {
+              orders: true,
+              activities: true,
+              deviceSessions: true,
+            },
+          },
+        },
+      }),
+      this.prisma.productQuestion.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 50,
+        include: {
+          product: { select: { id: true, name: true, slug: true } },
+          user: { select: { id: true, displayName: true, firstName: true } },
+        },
+      }),
+      this.prisma.review.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 80,
+        include: {
+          product: {
+            select: { id: true, name: true, slug: true, image: true },
+          },
+        },
+      }),
+      this.prisma.userActivity.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 40,
+        include: {
+          user: {
+            select: { id: true, displayName: true, firstName: true, email: true },
+          },
+          product: { select: { id: true, name: true, slug: true } },
+        },
+      }),
+      this.prisma.deviceSession.count(),
+    ]);
+
+    const topNavs = navbarItems.filter((n) => !n.parentId);
+    const totalRevenue = orders
+      .filter((o) => o.status !== "cancelled")
+      .reduce((acc, o) => acc + o.grandTotal, 0);
+    const deliveredRevenue = orders
+      .filter((o) => o.status === "delivered")
+      .reduce((acc, o) => acc + o.grandTotal, 0);
+    const pendingOrders = orders.filter((o) => o.status === "pending").length;
+
+    return {
+      stats: {
+        totalOrders: orders.length,
+        pendingOrders,
+        totalRevenue,
+        deliveredRevenue,
+        totalProducts: products.length,
+        activeProducts: products.filter((p) => p.isActive).length,
+        totalCategories: categories.length,
+        totalUsers: users.length,
+        guestDeviceCount,
+      },
+      siteConfig,
+      navbarItems: topNavs,
+      allNavbarItems: navbarItems,
+      marquees,
+      heroSlides,
+      sections,
+      categories,
+      products: products.map((p) => this.serializeProduct(p)),
+      orders,
+      coupons,
+      users: users.map((u) => ({
+        ...u,
+        email: u.email.endsWith("@phone.smri-atelier.local") ? "" : u.email,
+      })),
+      questions,
+      reviews,
+      recentActivities,
+    };
+  }
+
+  public async updateSiteConfig(data: Record<string, any>) {
+    return this.prisma.siteConfig.upsert({
+      where: { id: "default" },
+      update: data,
+      create: { id: "default", ...data },
+    });
+  }
+
+  // Navbar CRUD
+  public async createNavbarItem(data: {
+    label: string;
+    href: string;
+    sortOrder?: number;
+    isVisible?: boolean;
+    isHighlighted?: boolean;
+    parentId?: string | null;
+  }) {
+    if (data.parentId) {
+      const parent = await this.prisma.navbarItem.findUnique({
+        where: { id: data.parentId },
+      });
+      if (!parent) throw new NotFoundError("Parent navbar item");
+    }
+    return this.prisma.navbarItem.create({
+      data: {
+        label: data.label,
+        href: data.href,
+        sortOrder: data.sortOrder ?? 0,
+        isVisible: data.isVisible ?? true,
+        isHighlighted: data.isHighlighted ?? false,
+        parentId: data.parentId ?? null,
+      },
+      include: { children: true },
+    });
+  }
+
+  public async updateNavbarItem(id: string, data: Record<string, any>) {
+    if (data.parentId === id) {
+      throw new BadRequestError("কোনো মেনু নিজের সাব-মেনু হতে পারে না");
+    }
+    return this.prisma.navbarItem.update({
+      where: { id },
+      data,
+      include: { children: { orderBy: { sortOrder: "asc" } } },
+    });
+  }
+
+  public async deleteNavbarItem(id: string) {
+    await this.prisma.navbarItem.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  // Marquee CRUD
+  public async createMarquee(data: {
+    text: string;
+    sortOrder?: number;
+    isActive?: boolean;
+  }) {
+    return this.prisma.marqueeItem.create({ data });
+  }
+
+  public async updateMarquee(id: string, data: Record<string, any>) {
+    return this.prisma.marqueeItem.update({ where: { id }, data });
+  }
+
+  public async deleteMarquee(id: string) {
+    await this.prisma.marqueeItem.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  // Hero Slides CRUD
+  public async createHeroSlide(data: any) {
+    return this.prisma.heroSlide.create({ data });
+  }
+
+  public async updateHeroSlide(id: string, data: any) {
+    return this.prisma.heroSlide.update({ where: { id }, data });
+  }
+
+  public async deleteHeroSlide(id: string) {
+    await this.prisma.heroSlide.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  // Home Sections CRUD
+  public async createSection(data: any) {
+    const key = data.key
+      ? this.toSlug(data.key, "section")
+      : this.toSlug(data.title, "section");
+    const existing = await this.prisma.homeSection.findUnique({ where: { key } });
+    const finalKey = existing ? `${key}-${Date.now().toString().slice(-4)}` : key;
+
+    return this.prisma.homeSection.create({
+      data: {
+        ...data,
+        key: finalKey,
+      },
+    });
+  }
+
+  public async updateSection(id: string, data: any) {
+    return this.prisma.homeSection.update({ where: { id }, data });
+  }
+
+  public async deleteSection(id: string) {
+    await this.prisma.homeSection.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  // Categories CRUD
+  public async createCategory(data: {
+    name: string;
+    slug?: string;
+    image: string;
+    sortOrder?: number;
+    isActive?: boolean;
+    showInStrip?: boolean;
+  }) {
+    let slug = this.toSlug(data.slug || data.name, "cat");
+    const existing = await this.prisma.category.findUnique({ where: { slug } });
+    if (existing) slug = `${slug}-${Date.now().toString().slice(-4)}`;
+
+    return this.prisma.category.create({
+      data: {
+        name: data.name,
+        slug,
+        image: data.image,
+        sortOrder: data.sortOrder ?? 0,
+        isActive: data.isActive ?? true,
+        showInStrip: data.showInStrip ?? true,
+      },
+      include: { _count: { select: { products: true } } },
+    });
+  }
+
+  public async updateCategory(id: string, data: Record<string, any>) {
+    return this.prisma.category.update({
+      where: { id },
+      data,
+      include: { _count: { select: { products: true } } },
+    });
+  }
+
+  public async deleteCategory(id: string) {
+    const count = await this.prisma.product.count({
+      where: { categoryId: id },
+    });
+    if (count > 0) {
+      throw new ConflictError(
+        `এই ক্যাটাগরিতে ${count}টি প্রোডাক্ট রয়েছে। আগে প্রোডাক্টগুলোর ক্যাটাগরি পরিবর্তন করুন অথবা ক্যাটাগরিটি নিষ্ক্রিয় করুন।`,
+      );
+    }
+    await this.prisma.category.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  // Products CRUD
+  public async createProduct(data: any) {
+    let slug = this.toSlug(data.slug || data.name, "product");
+    const existing = await this.prisma.product.findUnique({ where: { slug } });
+    if (existing) slug = `${slug}-${Date.now().toString().slice(-4)}`;
+
+    const discountPercentage =
+      data.discountPercentage ??
+      (data.originalPrice && data.originalPrice > data.price
+        ? Math.round(
+            ((data.originalPrice - data.price) / data.originalPrice) * 100,
+          )
+        : 0);
+
+    const created = await this.prisma.product.create({
+      data: {
+        ...data,
+        slug,
+        discountPercentage,
+        images:
+          data.images && data.images.length > 0 ? data.images : [data.image],
+        packageOptions: (data.packageOptions ?? [
+          { label: "শুধু বোরকা", price: data.price },
+          { label: "হিজাব সহ", price: data.price + 200 },
+        ]) as Prisma.InputJsonValue,
+      },
+      include: { category: { select: { id: true, name: true, slug: true } } },
+    });
+    return this.serializeProduct(created);
+  }
+
+  public async updateProduct(id: string, data: any) {
+    const updated = await this.prisma.product.update({
+      where: { id },
+      data,
+      include: { category: { select: { id: true, name: true, slug: true } } },
+    });
+    return this.serializeProduct(updated);
+  }
+
+  public async deleteProduct(id: string) {
+    const orderItemCount = await this.prisma.orderItem.count({
+      where: { productId: id },
+    });
+    if (orderItemCount > 0) {
+      await this.prisma.product.update({
+        where: { id },
+        data: { isActive: false },
+      });
+      return {
+        archived: true,
+        message:
+          "এই প্রোডাক্টের অর্ডার ইতিহাস থাকায় এটি স্থায়ীভাবে মুছে না ফেলে স্টোর থেকে হাইড করা হয়েছে।",
+      };
+    }
+    await this.prisma.product.delete({ where: { id } });
+    return { deleted: true, archived: false };
+  }
+
+  // Orders Management
+  public async updateOrderStatus(
+    id: string,
+    data: { status: string; courierName?: string | null },
+  ) {
+    return this.prisma.order.update({
+      where: { id },
+      data: {
+        status: data.status as any,
+        ...(data.courierName !== undefined
+          ? { courierName: data.courierName }
+          : {}),
+      },
+      include: {
+        items: true,
+        user: {
+          select: {
+            id: true,
+            email: true,
+            firstName: true,
+            lastName: true,
+            phone: true,
+          },
+        },
+      },
+    });
+  }
+
+  public async deleteOrder(id: string) {
+    await this.prisma.order.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  // Coupons CRUD
+  public async createCoupon(data: {
+    code: string;
+    discountPercent: number;
+    minOrderAmount?: number;
+    isActive?: boolean;
+  }) {
+    return this.prisma.coupon.create({
+      data: {
+        code: data.code.trim().toUpperCase(),
+        discountPercent: data.discountPercent,
+        minOrderAmount: data.minOrderAmount ?? 0,
+        isActive: data.isActive ?? true,
+      },
+    });
+  }
+
+  public async updateCoupon(id: string, data: Record<string, any>) {
+    return this.prisma.coupon.update({
+      where: { id },
+      data: {
+        ...data,
+        ...(data.code ? { code: String(data.code).trim().toUpperCase() } : {}),
+      },
+    });
+  }
+
+  public async deleteCoupon(id: string) {
+    await this.prisma.coupon.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  // Users Management
+  public async updateUserRoleOrStatus(
+    targetUserId: string,
+    actingAdminId: string,
+    data: { role?: "admin" | "user"; status?: string },
+  ) {
+    if (targetUserId === actingAdminId && data.role === "user") {
+      throw new BadRequestError("আপনি নিজের অ্যাডমিন রোল পরিবর্তন করতে পারবেন না");
+    }
+    return this.prisma.user.update({
+      where: { id: targetUserId },
+      data: data as any,
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        displayName: true,
+        role: true,
+        status: true,
+      },
+    });
+  }
+
+  public async updateUserByAdmin(
+    targetUserId: string,
+    actingAdminId: string,
+    data: {
+      displayName?: string;
+      email?: string;
+      phone?: string | null;
+      address?: string | null;
+      role?: "admin" | "user";
+      status?: string;
+      newPassword?: string;
+    },
+  ) {
+    if (targetUserId === actingAdminId && data.role === "user") {
+      throw new BadRequestError("আপনি নিজের অ্যাডমিন রোল পরিবর্তন করতে পারবেন না");
+    }
+
+    const existing = await this.prisma.user.findUnique({
+      where: { id: targetUserId },
+    });
+    if (!existing || existing.isDeleted) {
+      throw new NotFoundError("User");
+    }
+
+    const normalizedEmail = data.email
+      ? data.email.trim().toLowerCase()
+      : undefined;
+
+    if (normalizedEmail && normalizedEmail !== existing.email) {
+      const taken = await this.prisma.user.findFirst({
+        where: { email: normalizedEmail, NOT: { id: targetUserId } },
+      });
+      if (taken) {
+        throw new ConflictError("এই ইমেইলটি অন্য অ্যাকাউন্টে ব্যবহৃত হচ্ছে");
+      }
+    }
+
+    if (data.phone && data.phone !== existing.phone) {
+      const taken = await this.prisma.user.findFirst({
+        where: { phone: data.phone, NOT: { id: targetUserId } },
+      });
+      if (taken) {
+        throw new ConflictError("এই মোবাইল নম্বরটি অন্য অ্যাকাউন্টে ব্যবহৃত হচ্ছে");
+      }
+    }
+
+    const nameParts = (data.displayName || "").trim().split(/\s+/);
+    const passwordHash = data.newPassword
+      ? await bcrypt.hash(data.newPassword, 10)
+      : undefined;
+
+    return this.prisma.user.update({
+      where: { id: targetUserId },
+      data: {
+        ...(data.displayName !== undefined
+          ? {
+              displayName: data.displayName,
+              firstName: nameParts[0] || existing.firstName,
+              lastName: nameParts.slice(1).join(" ") || existing.lastName,
+            }
+          : {}),
+        ...(normalizedEmail !== undefined ? { email: normalizedEmail } : {}),
+        ...(data.phone !== undefined ? { phone: data.phone } : {}),
+        ...(data.address !== undefined ? { address: data.address } : {}),
+        ...(data.role !== undefined ? { role: data.role } : {}),
+        ...(data.status !== undefined ? { status: data.status as any } : {}),
+        ...(passwordHash ? { password: passwordHash } : {}),
+      },
+      select: {
+        id: true,
+        email: true,
+        phone: true,
+        firstName: true,
+        lastName: true,
+        displayName: true,
+        address: true,
+        role: true,
+        status: true,
+      },
+    });
+  }
+
+  // Q&A Management
+  public async answerQuestion(id: string, answer: string) {
+    return this.prisma.productQuestion.update({
+      where: { id },
+      data: { answer },
+    });
+  }
+
+  public async deleteQuestion(id: string) {
+    await this.prisma.productQuestion.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  // Product Reviews Management (Admin can add / remove reviews on any product)
+  public async createProductReview(
+    productId: string,
+    data: {
+      userName: string;
+      rating: number;
+      comment: string;
+      verified?: boolean;
+    },
+    adminUserId?: string,
+  ) {
+    const product = await this.prisma.product.findUnique({
+      where: { id: productId },
+    });
+    if (!product) {
+      throw new NotFoundError("Product");
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const created = await tx.review.create({
+        data: {
+          productId: product.id,
+          userId: adminUserId ?? null,
+          userName: data.userName.trim(),
+          rating: data.rating,
+          comment: data.comment.trim(),
+          verified: data.verified !== false,
+        },
+        include: {
+          product: {
+            select: { id: true, name: true, slug: true, image: true },
+          },
+        },
+      });
+
+      const stats = await tx.review.aggregate({
+        where: { productId: product.id },
+        _avg: { rating: true },
+        _count: { id: true },
+      });
+
+      await tx.product.update({
+        where: { id: product.id },
+        data: {
+          rating: Number((stats._avg.rating || 5).toFixed(1)),
+          reviewsCount: stats._count.id,
+        },
+      });
+
+      return created;
+    });
+  }
+
+  public async deleteProductReview(reviewId: string) {
+    const existing = await this.prisma.review.findUnique({
+      where: { id: reviewId },
+    });
+    if (!existing) {
+      throw new NotFoundError("Review");
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.review.delete({ where: { id: reviewId } });
+      const stats = await tx.review.aggregate({
+        where: { productId: existing.productId },
+        _avg: { rating: true },
+        _count: { id: true },
+      });
+
+      await tx.product.update({
+        where: { id: existing.productId },
+        data: {
+          rating: stats._count.id > 0 ? Number((stats._avg.rating || 5).toFixed(1)) : 4.9,
+          reviewsCount: stats._count.id,
+        },
+      });
+    });
+
+    return { deleted: true };
+  }
+}

@@ -1,0 +1,378 @@
+generator client {
+  provider = "prisma-client"
+  output   = "./generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  admin
+  user
+}
+
+enum AccountStatus {
+  active
+  inactive
+  suspended
+  pending_verification
+}
+
+enum ActivityAction {
+  VIEW_PRODUCT
+  ADD_TO_CART
+  REMOVE_FROM_CART
+  WISHLIST_ADD
+  WISHLIST_REMOVE
+  SEARCH
+  ORDER_PLACED
+  LOGIN
+  REGISTER
+}
+
+enum OrderStatus {
+  pending
+  confirmed
+  processing
+  shipped
+  delivered
+  cancelled
+}
+
+// ==========================================
+// 1. AUTHENTICATION, DEVICES & GUEST-TO-USER ACTIVITY SYNC
+// ==========================================
+
+model User {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email           String          @unique
+  phone           String?         @unique
+  username        String?         @unique
+  firstName       String
+  lastName        String
+  displayName     String?
+  address         String?
+  role            UserRole        @default(user)
+  status          AccountStatus   @default(active)
+  password        String
+  emailVerifiedAt DateTime?
+  bio             String?
+  avatarUrl       String?
+  isDeleted       Boolean         @default(false)
+  lastLoginAt     DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @default(now()) @updatedAt
+  deletedAt       DateTime?
+
+  deviceSessions  DeviceSession[]
+  cartItems       CartItem[]
+  wishlistItems   WishlistItem[]
+  orders          Order[]
+  reviews         Review[]
+  activities      UserActivity[]
+  questions       ProductQuestion[]
+}
+
+model DeviceSession {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  deviceId     String    @unique
+  userId       String?   @db.Uuid
+  user         User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userAgent    String?
+  ipAddress    String?
+  lastActiveAt DateTime  @default(now())
+  createdAt    DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model UserActivity {
+  id         String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  deviceId   String
+  userId     String?        @db.Uuid
+  user       User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  actionType ActivityAction
+  productId  String?        @db.Uuid
+  product    Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
+  title      String
+  metadata   Json?
+  createdAt  DateTime       @default(now())
+
+  @@index([deviceId, createdAt])
+  @@index([userId, createdAt])
+}
+
+// ==========================================
+// 2. FULL ADMIN SITE CMS & CONFIGURATION
+// ==========================================
+
+model SiteConfig {
+  id                      String   @id @default("default")
+  brandName               String   @default("SMRI Atelier")
+  brandSubtitle           String   @default("Modest & Luxury")
+  siteTitle               String   @default("")
+  logoUrl                 String   @default("/brand-logo.png")
+  faviconUrl              String   @default("/brand-logo.png")
+  primaryColor            String   @default("#023F2F")
+  accentColor             String   @default("#CD9D3B")
+  categoryBandColor       String   @default("#436658")
+  categoryBandTitle       String   @default("Shop By Category")
+  showMarquee             Boolean  @default(true)
+  // Delivery fees & admin free-delivery switch
+  deliveryFeeInsideDhaka  Int      @default(70)
+  deliveryFeeOutsideDhaka Int      @default(130)
+  freeDeliveryThreshold   Int      @default(2500)
+  isFreeDeliveryAll       Boolean  @default(false)
+  // Store contact & footer controls
+  hotline                 String   @default("+880 1800-000000")
+  whatsappNumber          String   @default("+880 1800-000000")
+  messengerUrl            String   @default("https://m.me/")
+  email                   String   @default("support@smri-atelier.com")
+  address                 String   @default("Dhaka, Bangladesh (All Over Bangladesh Delivery)")
+  facebookUrl             String   @default("https://facebook.com")
+  instagramUrl            String   @default("https://instagram.com")
+  youtubeUrl              String   @default("https://youtube.com")
+  footerAbout             String   @default("Handcrafted modest couture, Dubai Cherry abayas & luxury ladies bags across Bangladesh.")
+  footerCopyright         String   @default("Copyright © 2026 SMRI Atelier • All rights reserved.")
+  footerSubtext           String   @default("Modest Couture & Luxury Handbags in Bangladesh")
+  paymentMethods          String[] @default(["bKash", "Nagad", "Rocket", "VISA", "Mastercard", "Cash on Delivery"])
+  trustFeatures           Json?
+  updatedAt               DateTime @updatedAt
+}
+
+model NavbarItem {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  label         String
+  href          String
+  sortOrder     Int          @default(0)
+  isVisible     Boolean      @default(true)
+  isHighlighted Boolean      @default(false)
+  parentId      String?      @db.Uuid
+  parent        NavbarItem?  @relation("NavHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children      NavbarItem[] @relation("NavHierarchy")
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([parentId, sortOrder])
+}
+
+model MarqueeItem {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  text      String
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model HeroSlide {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  layoutMode        String   @default("split_text") // split_text | image_only
+  title             String
+  subtitle          String
+  description       String
+  badge             String?
+  discountHighlight String?
+  durationBadge     String?
+  buttonText        String   @default("Shop Collection")
+  buttonLink        String   @default("#new-arrivals")
+  bgGradient        String   @default("from-[#f8f5ef] via-[#ffffff] to-[#eef5f2]")
+  imageUrl          String
+  showcaseImages    String[]
+  imagePosition     String   @default("object-top")
+  sortOrder         Int      @default(0)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model HomeSection {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key                String   @unique
+  title              String
+  subtitle           String?
+  filterCategorySlug String?
+  filterType         String   @default("all") // all | isNew | isTopSelling | isFeatured | category
+  initialLimit       Int      @default(8)
+  sortOrder          Int      @default(0)
+  isVisible          Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+// ==========================================
+// 3. PRODUCT CATALOG, CART, WISHLIST & ORDERS
+// ==========================================
+
+model Category {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String
+  slug        String    @unique
+  image       String
+  sortOrder   Int       @default(0)
+  isActive    Boolean   @default(true)
+  showInStrip Boolean   @default(true)
+  products    Product[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model Product {
+  id                 String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug               String            @unique
+  name               String
+  categoryId         String            @db.Uuid
+  category           Category          @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  subcategory        String?
+  price              Int
+  priceMax           Int?
+  originalPrice      Int?
+  discountPercentage Int?
+  image              String
+  images             String[]
+  rating             Float             @default(4.9)
+  reviewsCount       Int               @default(0)
+  isNew              Boolean           @default(false)
+  isFeatured         Boolean           @default(false)
+  isTopSelling       Boolean           @default(false)
+  inStock            Boolean           @default(true)
+  stockCount         Int               @default(25)
+  sku                String?
+  fabric             String?
+  shortHeadline      String?
+  description        String?
+  bengaliHighlights  String[]
+  sizes              String[]          @default(["৫০", "৫২", "৫৪", "৫৬"])
+  sizeLabel          String            @default("লং সাইজ")
+  packageOptions     Json?
+  colors             Json?
+  tags               String[]
+  specifications     Json?
+  viewerCount        Int               @default(44)
+  isActive           Boolean           @default(true)
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  reviews            Review[]
+  questions          ProductQuestion[]
+  cartItems          CartItem[]
+  wishlistItems      WishlistItem[]
+  orderItems         OrderItem[]
+  activities         UserActivity[]
+
+  @@index([categoryId])
+}
+
+model Review {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  productId String   @db.Uuid
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  userId    String?  @db.Uuid
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userName  String
+  rating    Int      @default(5)
+  comment   String
+  verified  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@index([productId])
+}
+
+model ProductQuestion {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  productId String   @db.Uuid
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  deviceId  String?
+  userId    String?  @db.Uuid
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  question  String
+  answer    String?
+  createdAt DateTime @default(now())
+
+  @@index([productId])
+}
+
+model CartItem {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  deviceId       String?
+  userId         String?  @db.Uuid
+  user           User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId      String   @db.Uuid
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity       Int      @default(1)
+  selectedSize   String   @default("৫২")
+  selectedColor  String?
+  selectedOption String   @default("শুধু বোরকা")
+  unitPrice      Int
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([deviceId])
+  @@index([userId])
+}
+
+model WishlistItem {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  deviceId  String?
+  userId    String?  @db.Uuid
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String   @db.Uuid
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([deviceId])
+  @@index([userId])
+}
+
+model Coupon {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code            String   @unique
+  discountPercent Int      @default(10)
+  minOrderAmount  Int      @default(0)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Order {
+  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderNumber     String      @unique
+  userId          String?     @db.Uuid
+  user            User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  deviceId        String?
+  customerName    String
+  customerPhone   String
+  customerAddress String
+  orderNote       String?
+  deliveryZone    String      @default("dhaka")
+  deliveryFee     Int
+  subtotal        Int
+  discountAmount  Int         @default(0)
+  grandTotal      Int
+  couponCode      String?
+  paymentMethod   String      @default("cod")
+  transactionId   String?
+  status          OrderStatus @default(pending)
+  courierName     String?
+  items           OrderItem[]
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([userId])
+  @@index([deviceId])
+}
+
+model OrderItem {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderId        String   @db.Uuid
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId      String   @db.Uuid
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productName    String
+  productImage   String
+  selectedSize   String?
+  selectedOption String?
+  quantity       Int
+  unitPrice      Int
+}

@@ -1,0 +1,235 @@
+import { z } from "zod";
+
+export const updateSiteConfigSchema = {
+  body: z.object({
+    brandName: z.string().trim().min(1).max(120).optional(),
+    brandSubtitle: z.string().trim().max(160).optional(),
+    siteTitle: z.string().trim().max(180).optional(),
+    logoUrl: z.string().trim().min(1).max(2000000).optional(),
+    faviconUrl: z.string().trim().min(1).max(2000000).optional(),
+    primaryColor: z.string().trim().min(4).max(30).optional(),
+    accentColor: z.string().trim().min(4).max(30).optional(),
+    categoryBandColor: z.string().trim().min(4).max(30).optional(),
+    categoryBandTitle: z.string().trim().max(120).optional(),
+    showMarquee: z.boolean().optional(),
+    deliveryFeeInsideDhaka: z.number().int().min(0).max(5000).optional(),
+    deliveryFeeOutsideDhaka: z.number().int().min(0).max(5000).optional(),
+    freeDeliveryThreshold: z.number().int().min(0).max(100000).optional(),
+    isFreeDeliveryAll: z.boolean().optional(),
+    hotline: z.string().trim().max(80).optional(),
+    whatsappNumber: z.string().trim().max(80).optional(),
+    messengerUrl: z.string().trim().max(400).optional(),
+    email: z.string().trim().max(160).optional(),
+    address: z.string().trim().max(300).optional(),
+    facebookUrl: z.string().trim().max(400).optional(),
+    instagramUrl: z.string().trim().max(400).optional(),
+    youtubeUrl: z.string().trim().max(400).optional(),
+    footerAbout: z.string().trim().max(1000).optional(),
+    footerCopyright: z.string().trim().max(300).optional(),
+    footerSubtext: z.string().trim().max(300).optional(),
+    paymentMethods: z.array(z.string().trim().min(1).max(50)).optional(),
+    trustFeatures: z
+      .array(
+        z.object({
+          icon: z.string().trim().max(40),
+          title: z.string().trim().max(120),
+          subtitle: z.string().trim().max(200),
+        }),
+      )
+      .optional(),
+  }),
+};
+
+export const upsertNavbarSchema = {
+  body: z.object({
+    label: z.string().trim().min(1).max(120),
+    href: z.string().trim().min(1).max(400),
+    sortOrder: z.number().int().min(0).default(0),
+    isVisible: z.boolean().default(true),
+    isHighlighted: z.boolean().default(false),
+    parentId: z.string().uuid().nullable().optional(),
+  }),
+};
+
+export const updateNavbarSchema = {
+  body: upsertNavbarSchema.body.partial(),
+};
+
+export const upsertMarqueeSchema = {
+  body: z.object({
+    text: z.string().trim().min(1).max(400),
+    sortOrder: z.number().int().min(0).default(0),
+    isActive: z.boolean().default(true),
+  }),
+};
+
+export const updateMarqueeSchema = {
+  body: upsertMarqueeSchema.body.partial(),
+};
+
+export const upsertHeroSlideSchema = {
+  body: z.object({
+    layoutMode: z.enum(["split_text", "image_only"]).default("split_text"),
+    title: z.string().trim().max(200).default(""),
+    subtitle: z.string().trim().max(200).default(""),
+    description: z.string().trim().max(600).default(""),
+    badge: z.string().trim().max(100).nullable().optional(),
+    discountHighlight: z.string().trim().max(80).nullable().optional(),
+    durationBadge: z.string().trim().max(120).nullable().optional(),
+    buttonText: z.string().trim().max(80).default("Shop Collection"),
+    buttonLink: z.string().trim().min(1).max(300).default("/#new-arrivals"),
+    bgGradient: z
+      .string()
+      .trim()
+      .max(200)
+      .default("from-[#f8f5ef] via-[#ffffff] to-[#eef5f2]"),
+    imageUrl: z.string().trim().min(1).max(2000000),
+    showcaseImages: z.array(z.string().trim().max(2000000)).default([]),
+    imagePosition: z.string().trim().max(60).default("object-top"),
+    sortOrder: z.number().int().min(0).default(0),
+    isActive: z.boolean().default(true),
+  }),
+};
+
+export const updateHeroSlideSchema = {
+  body: upsertHeroSlideSchema.body.partial(),
+};
+
+export const upsertSectionSchema = {
+  body: z.object({
+    key: z.string().trim().min(1).max(80).optional(),
+    title: z.string().trim().min(1).max(160),
+    subtitle: z.string().trim().max(300).nullable().optional(),
+    filterCategorySlug: z.string().trim().max(120).nullable().optional(),
+    filterType: z
+      .enum(["all", "isNew", "isTopSelling", "isFeatured", "category"])
+      .default("all"),
+    initialLimit: z.number().int().min(1).max(40).default(8),
+    sortOrder: z.number().int().min(0).default(0),
+    isVisible: z.boolean().default(true),
+  }),
+};
+
+export const updateSectionSchema = {
+  body: upsertSectionSchema.body.partial(),
+};
+
+export const upsertCategorySchema = {
+  body: z.object({
+    name: z.string().trim().min(1).max(120),
+    slug: z.string().trim().max(140).optional(),
+    image: z.string().trim().min(1).max(2000000),
+    sortOrder: z.number().int().min(0).default(0),
+    isActive: z.boolean().default(true),
+    showInStrip: z.boolean().default(true),
+  }),
+};
+
+export const updateCategorySchema = {
+  body: upsertCategorySchema.body.partial(),
+};
+
+export const upsertProductSchema = {
+  body: z.object({
+    name: z.string().trim().min(1).max(220),
+    slug: z.string().trim().max(220).optional(),
+    categoryId: z.string().uuid(),
+    subcategory: z.string().trim().max(120).nullable().optional(),
+    price: z.number().int().min(1),
+    priceMax: z.number().int().min(0).nullable().optional(),
+    originalPrice: z.number().int().min(0).nullable().optional(),
+    discountPercentage: z.number().int().min(0).max(99).nullable().optional(),
+    image: z.string().trim().min(1).max(2000000),
+    images: z.array(z.string().trim().max(2000000)).default([]),
+    isNew: z.boolean().default(false),
+    isFeatured: z.boolean().default(false),
+    isTopSelling: z.boolean().default(false),
+    inStock: z.boolean().default(true),
+    stockCount: z.number().int().min(0).default(25),
+    sku: z.string().trim().max(80).nullable().optional(),
+    fabric: z.string().trim().max(160).nullable().optional(),
+    shortHeadline: z.string().trim().max(300).nullable().optional(),
+    description: z.string().trim().max(4000).nullable().optional(),
+    bengaliHighlights: z.array(z.string().trim().max(300)).default([]),
+    sizes: z.array(z.string().trim().max(40)).default(["৫০", "৫২", "৫৪", "৫৬"]),
+    sizeLabel: z.string().trim().max(80).default("লং সাইজ"),
+    packageOptions: z.any().optional(),
+    colors: z.any().optional(),
+    tags: z.array(z.string().trim().max(80)).default([]),
+    specifications: z.any().optional(),
+    isActive: z.boolean().default(true),
+  }),
+};
+
+export const updateProductSchema = {
+  body: upsertProductSchema.body.partial(),
+};
+
+export const updateOrderStatusSchema = {
+  body: z.object({
+    status: z.enum([
+      "pending",
+      "confirmed",
+      "processing",
+      "shipped",
+      "delivered",
+      "cancelled",
+    ]),
+    courierName: z.string().trim().max(120).nullable().optional(),
+  }),
+};
+
+export const upsertCouponSchema = {
+  body: z.object({
+    code: z.string().trim().min(2).max(40),
+    discountPercent: z.number().int().min(1).max(90),
+    minOrderAmount: z.number().int().min(0).default(0),
+    isActive: z.boolean().default(true),
+  }),
+};
+
+export const updateCouponSchema = {
+  body: upsertCouponSchema.body.partial(),
+};
+
+export const updateUserRoleSchema = {
+  body: z.object({
+    role: z.enum(["admin", "user"]).optional(),
+    status: z
+      .enum(["active", "inactive", "suspended", "pending_verification"])
+      .optional(),
+  }),
+};
+
+export const updateUserByAdminSchema = {
+  body: z.object({
+    displayName: z.string().trim().min(1).max(120).optional(),
+    email: z.string().trim().email("সঠিক ইমেইল দিন").optional(),
+    phone: z.string().trim().min(8).max(30).nullable().optional(),
+    address: z.string().trim().max(400).nullable().optional(),
+    role: z.enum(["admin", "user"]).optional(),
+    status: z
+      .enum(["active", "inactive", "suspended", "pending_verification"])
+      .optional(),
+    newPassword: z
+      .string()
+      .min(6, "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে")
+      .max(100)
+      .optional(),
+  }),
+};
+
+export const answerQuestionSchema = {
+  body: z.object({
+    answer: z.string().trim().min(1).max(1000),
+  }),
+};
+
+export const createAdminReviewSchema = {
+  body: z.object({
+    userName: z.string().trim().min(1, "রিভিউদাতার নাম লিখুন").max(120),
+    rating: z.coerce.number().int().min(1).max(5).default(5),
+    comment: z.string().trim().min(2, "রিভিউয়ের মন্তব্য লিখুন").max(2000),
+    verified: z.boolean().optional().default(true),
+  }),
+};
