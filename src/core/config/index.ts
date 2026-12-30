@@ -36,7 +36,10 @@ export const config = {
   },
   security: {
     cors: {
-      allowedOrigins: process.env.ALLOWED_ORIGINS || "http://localhost:3000",
+      allowedOrigins:
+        process.env.ALLOWED_ORIGINS ||
+        process.env.CORS_ORIGINS ||
+        "http://localhost:3000,https://bideshiupahar.com,https://www.bideshiupahar.com,https://arif-frontend.vercel.app",
     },
     rateLimit: {
       windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || "900000"),

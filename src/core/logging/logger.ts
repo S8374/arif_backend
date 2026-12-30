@@ -54,6 +54,16 @@ export class AppLogger {
 
   private static init(): Logger {
     if (!AppLogger.instance) {
+      const useFileLogging =
+        !process.env.VERCEL &&
+        !process.env.AWS_LAMBDA_FUNCTION_NAME &&
+        process.env.DISABLE_FILE_LOGGING !== "true" &&
+        !config.server.isProduction;
+
+      const consoleTransport = new transports.Console({
+        format: combine(consoleFormat),
+      });
+
       AppLogger.instance = createLogger({
         exitOnError: false,
         format: combine(
@@ -62,35 +72,39 @@ export class AppLogger {
             format: () => dateFnsFormat(new Date(), "yyyy-MM-dd HH:mm:ss.SSS"),
           }),
         ),
-        transports: [
-          new transports.Console({
-            format: combine(consoleFormat),
-          }),
-          new DailyRotateFile({
-            dirname: LOG_DIR,
-            filename: "app-%DATE%.log",
-            datePattern: "YYYY-MM-DD",
-            maxFiles: "14d",
-            maxSize: "5m",
-            format: combine(json({ space: 2 })),
-          }),
-        ],
-        exceptionHandlers: [
-          new DailyRotateFile({
-            dirname: LOG_DIR,
-            filename: "exceptions-%DATE%.log",
-            datePattern: "YYYY-MM-DD",
-            format: combine(json({ space: 2 })),
-          }),
-        ],
-        rejectionHandlers: [
-          new DailyRotateFile({
-            dirname: LOG_DIR,
-            filename: "rejections-%DATE%.log",
-            datePattern: "YYYY-MM-DD",
-            format: combine(json({ space: 2 })),
-          }),
-        ],
+        transports: useFileLogging
+          ? [
+              consoleTransport,
+              new DailyRotateFile({
+                dirname: LOG_DIR,
+                filename: "app-%DATE%.log",
+                datePattern: "YYYY-MM-DD",
+                maxFiles: "14d",
+                maxSize: "5m",
+                format: combine(json({ space: 2 })),
+              }),
+            ]
+          : [consoleTransport],
+        exceptionHandlers: useFileLogging
+          ? [
+              new DailyRotateFile({
+                dirname: LOG_DIR,
+                filename: "exceptions-%DATE%.log",
+                datePattern: "YYYY-MM-DD",
+                format: combine(json({ space: 2 })),
+              }),
+            ]
+          : [consoleTransport],
+        rejectionHandlers: useFileLogging
+          ? [
+              new DailyRotateFile({
+                dirname: LOG_DIR,
+                filename: "rejections-%DATE%.log",
+                datePattern: "YYYY-MM-DD",
+                format: combine(json({ space: 2 })),
+              }),
+            ]
+          : [consoleTransport],
       });
     }
     return this.instance;
