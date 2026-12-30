@@ -65,7 +65,7 @@ export function setupGlobalMiddlewares(app: Express) {
     app.use(
       rateLimit({
         windowMs: config.security.rateLimit.windowMs,
-        max: config.security.rateLimit.max,
+        max: Math.max(config.security.rateLimit.max, 600),
         handler: (_: Request, __: Response, next: NextFunction) => {
           next(new RateLimitError("Too many requests"));
         },
@@ -75,6 +75,7 @@ export function setupGlobalMiddlewares(app: Express) {
           req.path === "/store/v1/session" ||
           req.path === "/store/v1/public-bootstrap" ||
           req.path === "/store/v1/site-config" ||
+          req.path === "/store/v1/activity" ||
           req.path.startsWith("/store/v1/media/"),
       }),
     );

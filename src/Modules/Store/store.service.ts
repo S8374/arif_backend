@@ -612,24 +612,27 @@ export class StoreServices {
       });
     }
 
-    await this.prisma.userActivity
-      .create({
-        data: {
-          deviceId: actor.deviceId,
-          userId: actor.userId ?? null,
-          actionType: "ADD_TO_CART",
-          productId: product.id,
-          title: `কার্টে যোগ করেছেন: ${product.name}`,
-          metadata: {
-            quantity: data.quantity,
-            selectedSize: data.selectedSize,
-            selectedOption: data.selectedOption,
+    const [, cart] = await Promise.all([
+      this.prisma.userActivity
+        .create({
+          data: {
+            deviceId: actor.deviceId,
+            userId: actor.userId ?? null,
+            actionType: "ADD_TO_CART",
+            productId: product.id,
+            title: `কার্টে যোগ করেছেন: ${product.name}`,
+            metadata: {
+              quantity: data.quantity,
+              selectedSize: data.selectedSize,
+              selectedOption: data.selectedOption,
+            },
           },
-        },
-      })
-      .catch(() => undefined);
+        })
+        .catch(() => undefined),
+      this.getCart(actor),
+    ]);
 
-    return this.getCart(actor);
+    return cart;
   }
 
   public async updateCartItem(
@@ -642,11 +645,13 @@ export class StoreServices {
       include: { product: true },
     });
     if (!item) {
-      throw new NotFoundError("Cart item");
+      return this.getCart(actor);
     }
 
     if (data.quantity !== undefined && data.quantity <= 0) {
-      await this.prisma.cartItem.delete({ where: { id: item.id } });
+      await this.prisma.cartItem
+        .deleteMany({ where: { id: item.id, ...this.ownershipWhere(actor) } })
+        .catch(() => undefined);
     } else {
       const nextOption = data.selectedOption ?? item.selectedOption;
       const nextPrice = this.resolveUnitPrice(item.product, nextOption);
@@ -677,23 +682,29 @@ export class StoreServices {
       include: { product: { select: { id: true, name: true } } },
     });
     if (!item) {
-      throw new NotFoundError("Cart item");
+      return this.getCart(actor);
     }
 
-    await this.prisma.cartItem.delete({ where: { id: item.id } });
-    await this.prisma.userActivity
-      .create({
-        data: {
-          deviceId: actor.deviceId,
-          userId: actor.userId ?? null,
-          actionType: "REMOVE_FROM_CART",
-          productId: item.productId,
-          title: `কার্ট থেকে সরিয়েছেন: ${item.product.name}`,
-        },
-      })
+    await this.prisma.cartItem
+      .deleteMany({ where: { id: item.id, ...this.ownershipWhere(actor) } })
       .catch(() => undefined);
 
-    return this.getCart(actor);
+    const [, cart] = await Promise.all([
+      this.prisma.userActivity
+        .create({
+          data: {
+            deviceId: actor.deviceId,
+            userId: actor.userId ?? null,
+            actionType: "REMOVE_FROM_CART",
+            productId: item.productId,
+            title: `কার্ট থেকে সরিয়েছেন: ${item.product.name}`,
+          },
+        })
+        .catch(() => undefined),
+      this.getCart(actor),
+    ]);
+
+    return cart;
   }
 
   public async clearCart(actor: ActorContext) {
@@ -717,17 +728,8 @@ export class StoreServices {
 
     let wishlisted = false;
     if (existing) {
-      await this.prisma.wishlistItem.delete({ where: { id: existing.id } });
-      await this.prisma.userActivity
-        .create({
-          data: {
-            deviceId: actor.deviceId,
-            userId: actor.userId ?? null,
-            actionType: "WISHLIST_REMOVE",
-            productId: product.id,
-            title: `উইশলিস্ট থেকে সরিয়েছেন: ${product.name}`,
-          },
-        })
+      await this.prisma.wishlistItem
+        .deleteMany({ where: { id: existing.id, ...this.ownershipWhere(actor) } })
         .catch(() => undefined);
     } else {
       await this.prisma.wishlistItem.create({
@@ -738,20 +740,25 @@ export class StoreServices {
         },
       });
       wishlisted = true;
-      await this.prisma.userActivity
+    }
+
+    const [, wishlist] = await Promise.all([
+      this.prisma.userActivity
         .create({
           data: {
             deviceId: actor.deviceId,
             userId: actor.userId ?? null,
-            actionType: "WISHLIST_ADD",
+            actionType: wishlisted ? "WISHLIST_ADD" : "WISHLIST_REMOVE",
             productId: product.id,
-            title: `উইশলিস্টে যোগ করেছেন: ${product.name}`,
+            title: wishlisted
+              ? `উইশলিস্টে যোগ করেছেন: ${product.name}`
+              : `উইশলিস্ট থেকে সরিয়েছেন: ${product.name}`,
           },
         })
-        .catch(() => undefined);
-    }
+        .catch(() => undefined),
+      this.getWishlist(actor),
+    ]);
 
-    const wishlist = await this.getWishlist(actor);
     return { wishlisted, wishlist };
   }
 
