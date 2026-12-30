@@ -1,3 +1,4 @@
+import multer from "multer";
 import { BaseModule } from "@/core/BaseModule";
 import { validateRequest } from "@/middleware/validation";
 import { invalidatePublicStoreCache } from "@/lib/storeCache";
@@ -49,6 +50,10 @@ export class AdminModule extends BaseModule {
   protected async setupRoutes(): Promise<void> {
     const prisma = this.context.getService("prisma");
     const controller = this.getController<AdminController>("AdminController");
+    const upload = multer({
+      storage: multer.memoryStorage(),
+      limits: { fileSize: 8 * 1024 * 1024, files: 10 },
+    });
 
     this.router.use(attachDeviceAndUser(prisma), requireAdmin);
     this.router.use((req, res, next) => {
@@ -61,6 +66,14 @@ export class AdminModule extends BaseModule {
     });
 
     this.router.get("/overview", controller.getOverview.bind(controller));
+    this.router.post(
+      "/upload",
+      upload.fields([
+        { name: "files", maxCount: 10 },
+        { name: "file", maxCount: 1 },
+      ]),
+      controller.uploadMedia.bind(controller),
+    );
 
     this.router.patch(
       "/site-config",

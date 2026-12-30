@@ -376,3 +376,12 @@ model OrderItem {
   quantity       Int
   unitPrice      Int
 }
+
+model MediaAsset {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  filename  String?
+  mimeType  String
+  data      Bytes
+  size      Int
+  createdAt DateTime @default(now())
+}

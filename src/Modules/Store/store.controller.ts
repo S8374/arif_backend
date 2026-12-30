@@ -84,6 +84,19 @@ export class StoreController extends BaseController {
     );
   }
 
+  public async getMediaAsset(req: Request, res: Response) {
+    const asset = await this.storeService.getMediaAssetById(
+      String(req.params.id || ""),
+    );
+    res.setHeader("Content-Type", asset.mimeType);
+    res.setHeader(
+      "Cache-Control",
+      "public, max-age=31536000, s-maxage=31536000, immutable",
+    );
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return res.status(HTTPStatusCode.OK).send(Buffer.from(asset.data));
+  }
+
   public async listProducts(req: Request, res: Response) {
     const q = (req.validatedQuery || req.query) as Record<string, string>;
     const products = await this.storeService.listProducts(

@@ -79,6 +79,20 @@ export class StoreServices {
     return siteConfig;
   }
 
+  public async getMediaAssetById(id: string) {
+    if (!UUID_REGEX.test(id)) {
+      throw new NotFoundError("Media asset");
+    }
+    const asset = await this.prisma.mediaAsset.findUnique({
+      where: { id },
+      select: { mimeType: true, data: true, size: true },
+    });
+    if (!asset) {
+      throw new NotFoundError("Media asset");
+    }
+    return asset;
+  }
+
   public async getCart(actor: ActorContext) {
     const items = await this.prisma.cartItem.findMany({
       where: this.ownershipWhere(actor),

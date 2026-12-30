@@ -387,9 +387,45 @@ export class AdminServices {
   }
 
   public async updateProduct(id: string, data: any) {
+    const nextData: Record<string, any> = { ...data };
+    if (typeof nextData.slug === "string") {
+      const trimmedSlug = nextData.slug.trim();
+      if (trimmedSlug) {
+        const cleanSlug = this.toSlug(trimmedSlug, "product");
+        const clash = await this.prisma.product.findFirst({
+          where: { slug: cleanSlug, NOT: { id } },
+          select: { id: true },
+        });
+        nextData.slug = clash
+          ? `${cleanSlug}-${Date.now().toString().slice(-4)}`
+          : cleanSlug;
+      } else {
+        delete nextData.slug;
+      }
+    } else if (nextData.slug === null) {
+      delete nextData.slug;
+    }
+
+    if (
+      nextData.discountPercentage === undefined &&
+      typeof nextData.price === "number"
+    ) {
+      if (
+        typeof nextData.originalPrice === "number" &&
+        nextData.originalPrice > nextData.price
+      ) {
+        nextData.discountPercentage = Math.round(
+          ((nextData.originalPrice - nextData.price) / nextData.originalPrice) *
+            100,
+        );
+      } else if (nextData.originalPrice === null) {
+        nextData.discountPercentage = null;
+      }
+    }
+
     const updated = await this.prisma.product.update({
       where: { id },
-      data,
+      data: nextData,
       include: { category: { select: { id: true, name: true, slug: true } } },
     });
     invalidatePublicStoreCache();
@@ -683,5 +719,40 @@ export class AdminServices {
 
     invalidatePublicStoreCache();
     return { deleted: true };
+  }
+
+  public async uploadMediaAssets(
+    items: Array<{ filename?: string; mimeType: string; data: Buffer }>,
+  ) {
+    if (!items.length) {
+      throw new BadRequestError("কোনো ইমেজ ফাইল পাওয়া যায়নি");
+    }
+
+    const saved = await Promise.all(
+      items.map((item) =>
+        this.prisma.mediaAsset.create({
+          data: {
+            filename: item.filename || null,
+            mimeType: item.mimeType,
+            data: new Uint8Array(item.data),
+            size: item.data.byteLength,
+          },
+          select: {
+            id: true,
+            filename: true,
+            mimeType: true,
+            size: true,
+          },
+        }),
+      ),
+    );
+
+    return saved.map((row) => ({
+      id: row.id,
+      filename: row.filename,
+      mimeType: row.mimeType,
+      size: row.size,
+      url: `/api/backend/store/v1/media/${row.id}`,
+    }));
   }
 }

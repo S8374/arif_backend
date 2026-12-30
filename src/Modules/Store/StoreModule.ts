@@ -41,6 +41,7 @@ export class StoreModule extends BaseModule {
       controller.publicBootstrap.bind(controller),
     );
     this.router.get("/site-config", controller.getSiteConfig.bind(controller));
+    this.router.get("/media/:id", controller.getMediaAsset.bind(controller));
 
     this.router.use(attachDeviceAndUser(prisma));
 

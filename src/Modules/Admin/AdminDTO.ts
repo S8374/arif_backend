@@ -132,7 +132,7 @@ export const updateCategorySchema = {
 export const upsertProductSchema = {
   body: z.object({
     name: z.string().trim().min(1).max(220),
-    slug: z.string().trim().max(220).optional(),
+    slug: z.string().trim().max(220).nullable().optional(),
     categoryId: z.string().uuid(),
     subcategory: z.string().trim().max(120).nullable().optional(),
     price: z.number().int().min(1),
@@ -153,10 +153,28 @@ export const upsertProductSchema = {
     bengaliHighlights: z.array(z.string().trim().max(300)).default([]),
     sizes: z.array(z.string().trim().max(40)).default(["৫০", "৫২", "৫৪", "৫৬"]),
     sizeLabel: z.string().trim().max(80).default("লং সাইজ"),
-    packageOptions: z.any().optional(),
-    colors: z.any().optional(),
+    packageOptions: z
+      .array(
+        z.object({
+          label: z.string().trim().min(1).max(120),
+          price: z.number().int().min(1),
+        }),
+      )
+      .nullable()
+      .optional(),
+    colors: z
+      .array(
+        z.object({
+          name: z.string().trim().min(1).max(80),
+          hex: z.string().trim().min(3).max(20).default("#023F2F"),
+          inStock: z.boolean().optional().default(true),
+        }),
+      )
+      .nullable()
+      .optional(),
     tags: z.array(z.string().trim().max(80)).default([]),
-    specifications: z.any().optional(),
+    specifications: z.record(z.string(), z.string()).nullable().optional(),
+    viewerCount: z.number().int().min(0).max(99999).default(36),
     isActive: z.boolean().default(true),
   }),
 };

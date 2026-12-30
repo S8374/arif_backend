@@ -1,7 +1,10 @@
 import { Request, Response } from "express";
 import { BaseController } from "@/core/BaseController";
+import { BadRequestError } from "@/core/errors/AppError";
 import { HTTPStatusCode } from "@/types/HTTPStatusCode";
 import { AdminServices } from "./admin.service";
+
+const ALLOWED_IMAGE_MIME = /^image\/(png|jpeg|jpg|webp|gif|avif|x-icon|vnd\.microsoft\.icon|svg\+xml)$/i;
 
 export class AdminController extends BaseController {
   constructor(private readonly adminService: AdminServices) {
@@ -357,6 +360,57 @@ export class AdminController extends BaseController {
       "রিভিউ মুছে ফেলা হয়েছে",
       HTTPStatusCode.OK,
       result,
+    );
+  }
+
+  public async uploadMedia(req: Request, res: Response) {
+    const filesMap = req.files as
+      | Record<string, Express.Multer.File[]>
+      | Express.Multer.File[]
+      | undefined;
+
+    const uploadedFiles: Express.Multer.File[] = Array.isArray(filesMap)
+      ? filesMap
+      : [
+          ...(filesMap?.files || []),
+          ...(filesMap?.file || []),
+        ];
+
+    const prepared: Array<{ filename?: string; mimeType: string; data: Buffer }> =
+      [];
+
+    for (const f of uploadedFiles) {
+      if (!ALLOWED_IMAGE_MIME.test(f.mimetype)) {
+        throw new BadRequestError("শুধুমাত্র ইমেজ ফাইল (PNG, JPG, WebP, SVG) আপলোড করা যাবে");
+      }
+      prepared.push({
+        filename: f.originalname,
+        mimeType: f.mimetype,
+        data: f.buffer,
+      });
+    }
+
+    if (prepared.length === 0 && typeof req.body?.dataUrl === "string") {
+      const m = req.body.dataUrl
+        .trim()
+        .match(/^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=\s]+)$/i);
+      if (!m || !ALLOWED_IMAGE_MIME.test(m[1])) {
+        throw new BadRequestError("সঠিক ইমেজ ফরম্যাট প্রদান করুন");
+      }
+      prepared.push({
+        filename:
+          typeof req.body.filename === "string" ? req.body.filename : "upload",
+        mimeType: m[1],
+        data: Buffer.from(m[2].replace(/\s+/g, ""), "base64"),
+      });
+    }
+
+    const uploaded = await this.adminService.uploadMediaAssets(prepared);
+    return this.sendCreatedResponse(
+      req,
+      res,
+      { files: uploaded, url: uploaded[0]?.url || "" },
+      "ইমেজ সফলভাবে আপলোড হয়েছে",
     );
   }
 }
