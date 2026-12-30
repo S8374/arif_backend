@@ -184,10 +184,13 @@ export class AdminServices {
   }
 
   public async updateSiteConfig(data: Record<string, any>) {
+    const cleanData = Object.fromEntries(
+      Object.entries(data).filter(([, value]) => value !== undefined),
+    );
     const updated = await this.prisma.siteConfig.upsert({
       where: { id: "default" },
-      update: data,
-      create: { id: "default", ...data },
+      update: cleanData,
+      create: { id: "default", ...cleanData },
     });
     invalidatePublicStoreCache();
     return updated;

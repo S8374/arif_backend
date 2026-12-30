@@ -1,42 +1,97 @@
 import { z } from "zod";
 
+const optTrimmedString = (maxLen: number) =>
+  z
+    .string()
+    .trim()
+    .max(maxLen)
+    .nullish()
+    .transform((v) => (v === null ? "" : v));
+
 export const updateSiteConfigSchema = {
   body: z.object({
-    brandName: z.string().trim().min(1).max(120).optional(),
-    brandSubtitle: z.string().trim().max(160).optional(),
-    siteTitle: z.string().trim().max(180).optional(),
-    logoUrl: z.string().trim().min(1).max(2000000).optional(),
-    faviconUrl: z.string().trim().min(1).max(2000000).optional(),
-    primaryColor: z.string().trim().min(4).max(30).optional(),
-    accentColor: z.string().trim().min(4).max(30).optional(),
-    categoryBandColor: z.string().trim().min(4).max(30).optional(),
-    categoryBandTitle: z.string().trim().max(120).optional(),
+    brandName: z.string().trim().min(1, "Brand Name দিন").max(120).optional(),
+    brandSubtitle: optTrimmedString(160),
+    siteTitle: optTrimmedString(180),
+    logoUrl: z
+      .string()
+      .trim()
+      .max(2000000)
+      .nullish()
+      .transform((v) => (!v ? undefined : v)),
+    faviconUrl: z
+      .string()
+      .trim()
+      .max(2000000)
+      .nullish()
+      .transform((v) => (v === null ? "" : v)),
+    primaryColor: z
+      .string()
+      .trim()
+      .min(4)
+      .max(30)
+      .nullish()
+      .transform((v) => (!v ? undefined : v)),
+    accentColor: z
+      .string()
+      .trim()
+      .min(4)
+      .max(30)
+      .nullish()
+      .transform((v) => (!v ? undefined : v)),
+    categoryBandColor: z
+      .string()
+      .trim()
+      .min(4)
+      .max(30)
+      .nullish()
+      .transform((v) => (!v ? undefined : v)),
+    categoryBandTitle: optTrimmedString(120),
     showMarquee: z.boolean().optional(),
-    deliveryFeeInsideDhaka: z.number().int().min(0).max(5000).optional(),
-    deliveryFeeOutsideDhaka: z.number().int().min(0).max(5000).optional(),
-    freeDeliveryThreshold: z.number().int().min(0).max(100000).optional(),
+    deliveryFeeInsideDhaka: z.coerce.number().int().min(0).max(50000).optional(),
+    deliveryFeeOutsideDhaka: z.coerce.number().int().min(0).max(50000).optional(),
+    freeDeliveryThreshold: z.coerce.number().int().min(0).max(1000000).optional(),
     isFreeDeliveryAll: z.boolean().optional(),
-    hotline: z.string().trim().max(80).optional(),
-    whatsappNumber: z.string().trim().max(80).optional(),
-    messengerUrl: z.string().trim().max(400).optional(),
-    email: z.string().trim().max(160).optional(),
-    address: z.string().trim().max(300).optional(),
-    facebookUrl: z.string().trim().max(400).optional(),
-    instagramUrl: z.string().trim().max(400).optional(),
-    youtubeUrl: z.string().trim().max(400).optional(),
-    footerAbout: z.string().trim().max(1000).optional(),
-    footerCopyright: z.string().trim().max(300).optional(),
-    footerSubtext: z.string().trim().max(300).optional(),
-    paymentMethods: z.array(z.string().trim().min(1).max(50)).optional(),
+    hotline: optTrimmedString(80),
+    whatsappNumber: optTrimmedString(80),
+    messengerUrl: optTrimmedString(400),
+    email: optTrimmedString(160),
+    address: optTrimmedString(300),
+    facebookUrl: optTrimmedString(400),
+    instagramUrl: optTrimmedString(400),
+    youtubeUrl: optTrimmedString(400),
+    footerAbout: optTrimmedString(1000),
+    footerCopyright: optTrimmedString(300),
+    footerSubtext: optTrimmedString(300),
+    paymentMethods: z
+      .array(z.string().trim().min(1).max(50))
+      .nullish()
+      .transform((v) => (v === null ? undefined : v)),
     trustFeatures: z
       .array(
         z.object({
-          icon: z.string().trim().max(40),
-          title: z.string().trim().max(120),
-          subtitle: z.string().trim().max(200),
+          icon: z
+            .string()
+            .trim()
+            .max(40)
+            .nullish()
+            .transform((v) => v || "shield"),
+          title: z
+            .string()
+            .trim()
+            .max(120)
+            .nullish()
+            .transform((v) => v || ""),
+          subtitle: z
+            .string()
+            .trim()
+            .max(200)
+            .nullish()
+            .transform((v) => v || ""),
         }),
       )
-      .optional(),
+      .nullish()
+      .transform((v) => (v === null ? undefined : v)),
   }),
 };
 
