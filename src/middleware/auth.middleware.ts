@@ -28,16 +28,18 @@ export function getCookieOptions(maxAgeMs: number) {
   };
 }
 
+export const AUTH_COOKIE_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;
+
 export function signAuthToken(payload: JwtUserPayload): string {
   const secret = config.security.jwt.secret || "smri-atelier-dev-secret";
   return jwt.sign(payload, secret, {
-    expiresIn: (config.security.jwt.expiresIn || "7d") as jwt.SignOptions["expiresIn"],
+    expiresIn: (config.security.jwt.expiresIn || "365d") as jwt.SignOptions["expiresIn"],
     issuer: config.security.jwt.issuer || "smri-atelier",
   });
 }
 
 export function setAuthCookie(res: Response, token: string): void {
-  res.cookie(TOKEN_COOKIE_NAME, token, getCookieOptions(7 * 24 * 60 * 60 * 1000));
+  res.cookie(TOKEN_COOKIE_NAME, token, getCookieOptions(AUTH_COOKIE_MAX_AGE_MS));
 }
 
 export function clearAuthCookie(res: Response): void {

@@ -251,3 +251,14 @@ export const createAdminReviewSchema = {
     verified: z.boolean().optional().default(true),
   }),
 };
+
+export const createReviewInviteSchema = {
+  body: z.object({
+    productId: z.string().uuid("সঠিক প্রোডাক্ট নির্বাচন করুন"),
+    customerName: z.string().trim().max(120).nullable().optional(),
+    customerPhone: z.string().trim().max(30).nullable().optional(),
+    note: z.string().trim().max(250).nullable().optional(),
+    expiresInHours: z.coerce.number().min(0.5).max(8760).default(24),
+    maxUses: z.coerce.number().int().min(1).max(100).default(1),
+  }),
+};

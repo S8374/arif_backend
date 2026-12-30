@@ -255,6 +255,7 @@ model Product {
   updatedAt          DateTime          @updatedAt
 
   reviews            Review[]
+  reviewInvites      ReviewInvite[]
   questions          ProductQuestion[]
   cartItems          CartItem[]
   wishlistItems      WishlistItem[]
@@ -384,4 +385,22 @@ model MediaAsset {
   data      Bytes
   size      Int
   createdAt DateTime @default(now())
+}
+
+model ReviewInvite {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  token         String   @unique
+  productId     String   @db.Uuid
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customerName  String?
+  customerPhone String?
+  note          String?
+  maxUses       Int      @default(1)
+  usedCount     Int      @default(0)
+  isRevoked     Boolean  @default(false)
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+
+  @@index([productId])
+  @@index([expiresAt])
 }

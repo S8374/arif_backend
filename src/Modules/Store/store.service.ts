@@ -4,6 +4,7 @@ import {
   PrismaClient,
 } from "@/prisma/generated/client";
 import {
+  AuthorizationError,
   BadRequestError,
   NotFoundError,
 } from "@/core/errors/AppError";
@@ -17,6 +18,7 @@ import {
   CreateOrderDTO,
   CreateQuestionDTO,
   CreateReviewDTO,
+  SubmitInviteReviewDTO,
   TrackActivityDTO,
   UpdateCartItemDTO,
   ValidateCouponDTO,
@@ -753,11 +755,116 @@ export class StoreServices {
     return { wishlisted, wishlist };
   }
 
+  public async getReviewInviteInfo(token: string) {
+    const cleanToken = token.trim();
+    const invite = await this.prisma.reviewInvite.findUnique({
+      where: { token: cleanToken },
+      include: {
+        product: {
+          include: { category: { select: { name: true, slug: true } } },
+        },
+      },
+    });
+
+    if (!invite) {
+      return {
+        valid: false,
+        reason: "invalid",
+        message: "দুঃখিত, এই রিভিউ লিংকটি সঠিক নয় বা মুছে ফেলা হয়েছে।",
+      };
+    }
+
+    if (invite.isRevoked) {
+      return {
+        valid: false,
+        reason: "revoked",
+        message: "এই রিভিউ লিংকটি অ্যাডমিন কর্তৃক বাতিল করা হয়েছে।",
+        product: this.serializeProduct(invite.product),
+      };
+    }
+
+    if (invite.expiresAt <= new Date()) {
+      return {
+        valid: false,
+        reason: "expired",
+        message: "দুঃখিত, এই রিভিউ লিংকটির মেয়াদ শেষ হয়ে গেছে।",
+        expiresAt: invite.expiresAt,
+        product: this.serializeProduct(invite.product),
+      };
+    }
+
+    if (invite.usedCount >= invite.maxUses) {
+      return {
+        valid: false,
+        reason: "exhausted",
+        message: "এই রিভিউ লিংকটির মাধ্যমে ইতোমধ্যে রিভিউ জমা দেওয়া হয়েছে।",
+        expiresAt: invite.expiresAt,
+        product: this.serializeProduct(invite.product),
+      };
+    }
+
+    return {
+      valid: true,
+      token: invite.token,
+      customerName: invite.customerName,
+      expiresAt: invite.expiresAt,
+      remainingUses: Math.max(0, invite.maxUses - invite.usedCount),
+      product: this.serializeProduct(invite.product),
+    };
+  }
+
+  public async submitReviewByInviteToken(
+    token: string,
+    data: SubmitInviteReviewDTO,
+    actor: ActorContext,
+  ) {
+    const cleanToken = token.trim();
+    const invite = await this.prisma.reviewInvite.findUnique({
+      where: { token: cleanToken },
+    });
+    if (!invite) {
+      throw new NotFoundError("Review link");
+    }
+    return this.addReview(
+      invite.productId,
+      {
+        reviewToken: cleanToken,
+        userName: data.userName,
+        rating: data.rating,
+        comment: data.comment,
+      },
+      actor,
+    );
+  }
+
   public async addReview(
     productId: string,
     data: CreateReviewDTO,
     actor: ActorContext,
   ) {
+    const cleanToken = (data.reviewToken || "").trim();
+    if (!cleanToken) {
+      throw new AuthorizationError(
+        "রিভিউ দেওয়ার জন্য অ্যাডমিনের পাঠানো বৈধ রিভিউ লিংক প্রয়োজন",
+      );
+    }
+
+    const invite = await this.prisma.reviewInvite.findUnique({
+      where: { token: cleanToken },
+    });
+    if (!invite || invite.productId !== productId) {
+      throw new AuthorizationError("এই প্রোডাক্টের জন্য রিভিউ লিংকটি সঠিক নয়");
+    }
+    if (invite.isRevoked) {
+      throw new AuthorizationError("এই রিভিউ লিংকটি বাতিল করা হয়েছে");
+    }
+    if (invite.expiresAt <= new Date()) {
+      throw new AuthorizationError("এই রিভিউ লিংকটির মেয়াদ শেষ হয়ে গেছে");
+    }
+    if (invite.usedCount >= invite.maxUses) {
+      throw new AuthorizationError("এই রিভিউ লিংকটির ব্যবহারসীমা শেষ হয়ে গেছে");
+    }
+
     const product = await this.prisma.product.findUnique({
       where: { id: productId },
     });
@@ -765,7 +872,7 @@ export class StoreServices {
       throw new NotFoundError("Product");
     }
 
-    let userName = data.userName?.trim() || "সম্মানিত ক্রেতা";
+    let userName = data.userName?.trim() || invite.customerName?.trim() || "ভেরিফায়েড ক্রেতা";
     if (actor.userId && !data.userName) {
       const u = await this.prisma.user.findUnique({
         where: { id: actor.userId },
@@ -782,8 +889,13 @@ export class StoreServices {
           userName,
           rating: data.rating,
           comment: data.comment,
-          verified: Boolean(actor.userId),
+          verified: true,
         },
+      });
+
+      await tx.reviewInvite.update({
+        where: { id: invite.id },
+        data: { usedCount: { increment: 1 } },
       });
 
       const stats = await tx.review.aggregate({

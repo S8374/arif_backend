@@ -69,7 +69,13 @@ export function setupGlobalMiddlewares(app: Express) {
         handler: (_: Request, __: Response, next: NextFunction) => {
           next(new RateLimitError("Too many requests"));
         },
-        skip: (req) => req.path === "/health",
+        skip: (req) =>
+          req.path === "/health" ||
+          req.path === "/auth/v1/me" ||
+          req.path === "/store/v1/session" ||
+          req.path === "/store/v1/public-bootstrap" ||
+          req.path === "/store/v1/site-config" ||
+          req.path.startsWith("/store/v1/media/"),
       }),
     );
   }

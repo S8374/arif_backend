@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import bcrypt from "bcrypt";
 import { Prisma, PrismaClient } from "@/prisma/generated/client";
 import { BadRequestError, ConflictError, NotFoundError } from "@/core/errors/AppError";
@@ -38,6 +39,7 @@ export class AdminServices {
       users,
       questions,
       reviews,
+      reviewInvites,
       recentActivities,
       guestDeviceCount,
     ] = await Promise.all([
@@ -117,6 +119,15 @@ export class AdminServices {
           },
         },
       }),
+      this.prisma.reviewInvite.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 100,
+        include: {
+          product: {
+            select: { id: true, name: true, slug: true, image: true },
+          },
+        },
+      }),
       this.prisma.userActivity.findMany({
         orderBy: { createdAt: "desc" },
         take: 40,
@@ -167,6 +178,7 @@ export class AdminServices {
       })),
       questions,
       reviews,
+      reviewInvites,
       recentActivities,
     };
   }
@@ -754,5 +766,67 @@ export class AdminServices {
       size: row.size,
       url: `/api/backend/store/v1/media/${row.id}`,
     }));
+  }
+
+  // Expiring Review Invite Links (Admin -> Verified Customer)
+  public async createReviewInvite(data: {
+    productId: string;
+    customerName?: string | null;
+    customerPhone?: string | null;
+    note?: string | null;
+    expiresInHours: number;
+    maxUses: number;
+  }) {
+    const product = await this.prisma.product.findUnique({
+      where: { id: data.productId },
+      select: { id: true },
+    });
+    if (!product) {
+      throw new NotFoundError("Product");
+    }
+
+    const token = crypto.randomBytes(12).toString("base64url");
+    const expiresAt = new Date(
+      Date.now() + Math.max(0.5, Number(data.expiresInHours) || 24) * 3600 * 1000,
+    );
+
+    return this.prisma.reviewInvite.create({
+      data: {
+        token,
+        productId: product.id,
+        customerName: data.customerName?.trim() || null,
+        customerPhone: data.customerPhone?.trim() || null,
+        note: data.note?.trim() || null,
+        maxUses: Math.max(1, Number(data.maxUses) || 1),
+        expiresAt,
+      },
+      include: {
+        product: {
+          select: { id: true, name: true, slug: true, image: true },
+        },
+      },
+    });
+  }
+
+  public async revokeReviewInvite(id: string) {
+    const existing = await this.prisma.reviewInvite.findUnique({
+      where: { id },
+    });
+    if (!existing) throw new NotFoundError("Review invite");
+
+    return this.prisma.reviewInvite.update({
+      where: { id },
+      data: { isRevoked: !existing.isRevoked },
+      include: {
+        product: {
+          select: { id: true, name: true, slug: true, image: true },
+        },
+      },
+    });
+  }
+
+  public async deleteReviewInvite(id: string) {
+    await this.prisma.reviewInvite.delete({ where: { id } });
+    return { deleted: true };
   }
 }

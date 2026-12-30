@@ -413,4 +413,40 @@ export class AdminController extends BaseController {
       "ইমেজ সফলভাবে আপলোড হয়েছে",
     );
   }
+
+  public async createReviewInvite(req: Request, res: Response) {
+    const invite = await this.adminService.createReviewInvite(req.validatedBody);
+    return this.sendCreatedResponse(
+      req,
+      res,
+      invite,
+      "কাস্টমারের জন্য এক্সপায়ারিং রিভিউ লিংক তৈরি হয়েছে",
+    );
+  }
+
+  public async revokeReviewInvite(req: Request, res: Response) {
+    const updated = await this.adminService.revokeReviewInvite(
+      String(req.params.id),
+    );
+    return this.sendResponse(
+      req,
+      res,
+      updated.isRevoked ? "রিভিউ লিংকটি নিষ্ক্রিয় করা হয়েছে" : "রিভিউ লিংকটি পুনরায় সক্রিয় হয়েছে",
+      HTTPStatusCode.OK,
+      updated,
+    );
+  }
+
+  public async deleteReviewInvite(req: Request, res: Response) {
+    const result = await this.adminService.deleteReviewInvite(
+      String(req.params.id),
+    );
+    return this.sendResponse(
+      req,
+      res,
+      "রিভিউ লিংকটি মুছে ফেলা হয়েছে",
+      HTTPStatusCode.OK,
+      result,
+    );
+  }
 }

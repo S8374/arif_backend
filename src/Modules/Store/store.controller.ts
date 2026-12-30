@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { BaseController } from "@/core/BaseController";
+import { setAuthCookie, signAuthToken } from "@/middleware/auth.middleware";
 import { HTTPStatusCode } from "@/types/HTTPStatusCode";
 import { StoreServices } from "./store.service";
 import {
@@ -7,6 +8,7 @@ import {
   CreateOrderDTO,
   CreateQuestionDTO,
   CreateReviewDTO,
+  SubmitInviteReviewDTO,
   TrackActivityDTO,
   UpdateCartItemDTO,
   ValidateCouponDTO,
@@ -41,6 +43,17 @@ export class StoreController extends BaseController {
 
   public async sessionState(req: Request, res: Response) {
     res.setHeader("Cache-Control", "private, no-store");
+    if (req.currentUser) {
+      // Sliding 365-day renewal so active users stay logged in cleanly across reloads
+      setAuthCookie(
+        res,
+        signAuthToken({
+          id: req.currentUser.id,
+          email: req.currentUser.email,
+          role: req.currentUser.role,
+        }),
+      );
+    }
     const data = await this.storeService.getSessionState(
       this.actor(req),
       Boolean(req.isFreshGuest),
@@ -224,6 +237,35 @@ export class StoreController extends BaseController {
         : "উইশলিস্ট থেকে সরানো হয়েছে",
       HTTPStatusCode.OK,
       result,
+    );
+  }
+
+  public async getReviewInvite(req: Request, res: Response) {
+    res.setHeader("Cache-Control", "no-store");
+    const data = await this.storeService.getReviewInviteInfo(
+      String(req.params.token || ""),
+    );
+    return this.sendResponse(
+      req,
+      res,
+      data.valid ? "রিভিউ লিংক যাচাই হয়েছে" : data.message,
+      HTTPStatusCode.OK,
+      data,
+    );
+  }
+
+  public async submitInviteReview(req: Request, res: Response) {
+    const body = req.validatedBody as SubmitInviteReviewDTO;
+    const review = await this.storeService.submitReviewByInviteToken(
+      String(req.params.token || ""),
+      body,
+      this.actor(req),
+    );
+    return this.sendCreatedResponse(
+      req,
+      res,
+      review,
+      "ধন্যবাদ! আপনার ভেরিফায়েড রিভিউ যুক্ত হয়েছে",
     );
   }
 

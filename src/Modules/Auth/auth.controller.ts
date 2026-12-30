@@ -4,6 +4,7 @@ import { HTTPStatusCode } from "@/types/HTTPStatusCode";
 import {
   clearAuthCookie,
   setAuthCookie,
+  signAuthToken,
 } from "@/middleware/auth.middleware";
 import { AuthServices } from "./auth.service";
 import {
@@ -47,6 +48,15 @@ export class AuthController extends BaseController {
 
   public async me(req: Request, res: Response) {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    if (req.currentUser) {
+      // Sliding 365-day renewal on active authenticated reloads
+      const refreshedToken = signAuthToken({
+        id: req.currentUser.id,
+        email: req.currentUser.email,
+        role: req.currentUser.role,
+      });
+      setAuthCookie(res, refreshedToken);
+    }
     const data = await this.authService.getMe(
       req.currentUser?.id,
       req.deviceId,

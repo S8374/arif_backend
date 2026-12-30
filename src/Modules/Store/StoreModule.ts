@@ -9,6 +9,7 @@ import {
   createQuestionSchema,
   createReviewSchema,
   productQuerySchema,
+  submitInviteReviewSchema,
   trackActivitySchema,
   updateCartItemSchema,
   validateCouponSchema,
@@ -42,8 +43,18 @@ export class StoreModule extends BaseModule {
     );
     this.router.get("/site-config", controller.getSiteConfig.bind(controller));
     this.router.get("/media/:id", controller.getMediaAsset.bind(controller));
+    this.router.get(
+      "/review-invites/:token",
+      controller.getReviewInvite.bind(controller),
+    );
 
     this.router.use(attachDeviceAndUser(prisma));
+
+    this.router.post(
+      "/review-invites/:token/submit",
+      validateRequest(submitInviteReviewSchema),
+      controller.submitInviteReview.bind(controller),
+    );
 
     this.router.get("/session", controller.sessionState.bind(controller));
     this.router.get("/bootstrap", controller.bootstrap.bind(controller));

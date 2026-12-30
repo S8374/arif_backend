@@ -71,7 +71,20 @@ export const trackActivitySchema = {
 
 export const createReviewSchema = {
   body: z.object({
+    reviewToken: z
+      .string()
+      .trim()
+      .min(8, "রিভিউ দেওয়ার জন্য অ্যাডমিনের দেওয়া বৈধ লিংক প্রয়োজন")
+      .max(160),
     userName: z.string().trim().min(1).max(80).optional(),
+    rating: z.number().int().min(1).max(5),
+    comment: z.string().trim().min(2, "অনুগ্রহ করে আপনার মতামত লিখুন").max(1000),
+  }),
+};
+
+export const submitInviteReviewSchema = {
+  body: z.object({
+    userName: z.string().trim().min(1, "আপনার নাম লিখুন").max(80),
     rating: z.number().int().min(1).max(5),
     comment: z.string().trim().min(2, "অনুগ্রহ করে আপনার মতামত লিখুন").max(1000),
   }),
@@ -118,6 +131,7 @@ export type AddToCartDTO = z.infer<typeof addToCartSchema.body>;
 export type UpdateCartItemDTO = z.infer<typeof updateCartItemSchema.body>;
 export type TrackActivityDTO = z.infer<typeof trackActivitySchema.body>;
 export type CreateReviewDTO = z.infer<typeof createReviewSchema.body>;
+export type SubmitInviteReviewDTO = z.infer<typeof submitInviteReviewSchema.body>;
 export type CreateQuestionDTO = z.infer<typeof createQuestionSchema.body>;
 export type ValidateCouponDTO = z.infer<typeof validateCouponSchema.body>;
 export type CreateOrderDTO = z.infer<typeof createOrderSchema.body>;

@@ -11,6 +11,7 @@ import { AdminController } from "./admin.controller";
 import {
   answerQuestionSchema,
   createAdminReviewSchema,
+  createReviewInviteSchema,
   updateCategorySchema,
   updateCouponSchema,
   updateHeroSlideSchema,
@@ -216,6 +217,20 @@ export class AdminModule extends BaseModule {
     this.router.delete(
       "/reviews/:id",
       controller.deleteProductReview.bind(controller),
+    );
+
+    this.router.post(
+      "/review-invites",
+      validateRequest(createReviewInviteSchema),
+      controller.createReviewInvite.bind(controller),
+    );
+    this.router.patch(
+      "/review-invites/:id/revoke",
+      controller.revokeReviewInvite.bind(controller),
+    );
+    this.router.delete(
+      "/review-invites/:id",
+      controller.deleteReviewInvite.bind(controller),
     );
   }
 }
