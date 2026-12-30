@@ -63,6 +63,11 @@ export class StoreServices {
   }
 
   public async getSiteConfigOrDefault() {
+    const storeData = await this.getPublicBootstrap();
+    return storeData.siteConfig;
+  }
+
+  private async fetchSiteConfigFromDb() {
     let siteConfig = await this.prisma.siteConfig.findUnique({
       where: { id: "default" },
     });
@@ -144,93 +149,106 @@ export class StoreServices {
     });
   }
 
-  public async getBootstrap(actor: ActorContext) {
-    const [publicStore, cart, wishlist, orders, activities, user] =
-      await Promise.all([
-        getOrLoadPublicStoreCache(async () => {
-          const [
-            siteConfig,
-            navbarItems,
-            marquees,
-            heroSlides,
-            categories,
-            sections,
-            products,
-          ] = await Promise.all([
-            this.getSiteConfigOrDefault(),
-            this.prisma.navbarItem.findMany({
-              where: { parentId: null, isVisible: true },
-              orderBy: { sortOrder: "asc" },
-              include: {
-                children: {
-                  where: { isVisible: true },
-                  orderBy: { sortOrder: "asc" },
-                },
-              },
-            }),
-            this.prisma.marqueeItem.findMany({
-              where: { isActive: true },
-              orderBy: { sortOrder: "asc" },
-            }),
-            this.prisma.heroSlide.findMany({
-              where: { isActive: true },
-              orderBy: { sortOrder: "asc" },
-            }),
-            this.prisma.category.findMany({
-              where: { isActive: true },
-              orderBy: { sortOrder: "asc" },
-              include: {
-                _count: { select: { products: true } },
-              },
-            }),
-            this.prisma.homeSection.findMany({
+  public async getPublicBootstrap() {
+    return getOrLoadPublicStoreCache(async () => {
+      const [
+        siteConfig,
+        navbarItems,
+        marquees,
+        heroSlides,
+        categories,
+        sections,
+        products,
+      ] = await Promise.all([
+        this.fetchSiteConfigFromDb(),
+        this.prisma.navbarItem.findMany({
+          where: { parentId: null, isVisible: true },
+          orderBy: { sortOrder: "asc" },
+          include: {
+            children: {
               where: { isVisible: true },
               orderBy: { sortOrder: "asc" },
-            }),
-            this.prisma.product.findMany({
-              where: { isActive: true },
-              orderBy: { createdAt: "desc" },
-              include: {
-                category: { select: { id: true, name: true, slug: true } },
-              },
-            }),
-          ]);
-
-          return {
-            siteConfig,
-            navbarItems,
-            marquees,
-            heroSlides,
-            categories,
-            sections,
-            products: products.map((p) => this.serializeProduct(p)),
-          };
+            },
+          },
         }),
-        this.getCart(actor),
-        this.getWishlist(actor),
-        this.getMyOrders(actor),
-        this.getActivities(actor, 30),
-        actor.userId
-          ? this.prisma.user.findUnique({
-              where: { id: actor.userId },
-              select: {
-                id: true,
-                email: true,
-                phone: true,
-                firstName: true,
-                lastName: true,
-                displayName: true,
-                address: true,
-                role: true,
-                status: true,
-                bio: true,
-                avatarUrl: true,
-                lastLoginAt: true,
-                createdAt: true,
-              },
-            })
-          : Promise.resolve(null),
+        this.prisma.marqueeItem.findMany({
+          where: { isActive: true },
+          orderBy: { sortOrder: "asc" },
+        }),
+        this.prisma.heroSlide.findMany({
+          where: { isActive: true },
+          orderBy: { sortOrder: "asc" },
+        }),
+        this.prisma.category.findMany({
+          where: { isActive: true },
+          orderBy: { sortOrder: "asc" },
+          include: {
+            _count: { select: { products: true } },
+          },
+        }),
+        this.prisma.homeSection.findMany({
+          where: { isVisible: true },
+          orderBy: { sortOrder: "asc" },
+        }),
+        this.prisma.product.findMany({
+          where: { isActive: true },
+          orderBy: { createdAt: "desc" },
+          include: {
+            category: { select: { id: true, name: true, slug: true } },
+          },
+        }),
       ]);
+
+      return {
+        siteConfig,
+        navbarItems,
+        marquees,
+        heroSlides,
+        categories,
+        sections,
+        products: products.map((p) => this.serializeProduct(p)),
+      };
+    });
+  }
+
+  public async getSessionState(actor: ActorContext, isFreshGuest = false) {
+    if (isFreshGuest && !actor.userId) {
+      return {
+        cart: [],
+        wishlist: [],
+        orders: [],
+        activities: [],
+        user: null,
+        deviceId: actor.deviceId,
+      };
+    }
+
+    const [cart, wishlist, orders, activities, user] = await Promise.all([
+      this.getCart(actor),
+      this.getWishlist(actor),
+      this.getMyOrders(actor),
+      this.getActivities(actor, 30),
+      actor.userId
+        ? this.prisma.user.findUnique({
+            where: { id: actor.userId },
+            select: {
+              id: true,
+              email: true,
+              phone: true,
+              firstName: true,
+              lastName: true,
+              displayName: true,
+              address: true,
+              role: true,
+              status: true,
+              bio: true,
+              avatarUrl: true,
+              lastLoginAt: true,
+              createdAt: true,
+            },
+          })
+        : Promise.resolve(null),
+    ]);
 
     const formattedUser = user
       ? {
@@ -245,13 +263,24 @@ export class StoreServices {
       : null;
 
     return {
-      ...publicStore,
       cart,
       wishlist,
       orders,
       activities,
       user: formattedUser,
       deviceId: actor.deviceId,
+    };
+  }
+
+  public async getBootstrap(actor: ActorContext, isFreshGuest = false) {
+    const [publicStore, sessionState] = await Promise.all([
+      this.getPublicBootstrap(),
+      this.getSessionState(actor, isFreshGuest),
+    ]);
+
+    return {
+      ...publicStore,
+      ...sessionState,
     };
   }
 
@@ -441,75 +470,74 @@ export class StoreServices {
     return items.map((p) => this.serializeProduct(p));
   }
 
-  public async getProductDetail(slugOrId: string, actor: ActorContext) {
+  public async getProductDetail(
+    slugOrId: string,
+    actor: ActorContext,
+    trackView = true,
+  ) {
     const isUuid = UUID_REGEX.test(slugOrId);
-    const product = await this.prisma.product.findFirst({
-      where: {
-        isActive: true,
-        OR: [{ slug: slugOrId }, ...(isUuid ? [{ id: slugOrId }] : [])],
-      },
-      include: {
-        category: true,
-        reviews: { orderBy: { createdAt: "desc" } },
-        questions: { orderBy: { createdAt: "desc" } },
-      },
-    });
+    const [product, publicStore] = await Promise.all([
+      this.prisma.product.findFirst({
+        where: {
+          isActive: true,
+          OR: [{ slug: slugOrId }, ...(isUuid ? [{ id: slugOrId }] : [])],
+        },
+        include: {
+          category: true,
+          reviews: { orderBy: { createdAt: "desc" } },
+          questions: { orderBy: { createdAt: "desc" } },
+        },
+      }),
+      this.getPublicBootstrap(),
+    ]);
 
     if (!product) {
       throw new NotFoundError("Product");
     }
 
-    // Deduplicate product view activity within 3 minutes
-    const threeMinAgo = new Date(Date.now() - 3 * 60 * 1000);
-    const recentView = await this.prisma.userActivity.findFirst({
-      where: {
-        actionType: "VIEW_PRODUCT",
-        productId: product.id,
-        createdAt: { gte: threeMinAgo },
-        ...(actor.userId
-          ? { userId: actor.userId }
-          : { deviceId: actor.deviceId }),
-      },
-    });
-
-    if (!recentView) {
-      await this.prisma.userActivity
-        .create({
-          data: {
-            deviceId: actor.deviceId,
-            userId: actor.userId ?? null,
+    // Track view asynchronously so response never waits for activity deduplication
+    if (trackView && actor.deviceId) {
+      const threeMinAgo = new Date(Date.now() - 3 * 60 * 1000);
+      void this.prisma.userActivity
+        .findFirst({
+          where: {
             actionType: "VIEW_PRODUCT",
             productId: product.id,
-            title: `প্রোডাক্ট দেখেছেন: ${product.name}`,
-            metadata: { slug: product.slug, price: product.price },
+            createdAt: { gte: threeMinAgo },
+            ...(actor.userId
+              ? { userId: actor.userId }
+              : { deviceId: actor.deviceId }),
           },
+          select: { id: true },
+        })
+        .then((recentView) => {
+          if (recentView) return;
+          return this.prisma.userActivity.create({
+            data: {
+              deviceId: actor.deviceId,
+              userId: actor.userId ?? null,
+              actionType: "VIEW_PRODUCT",
+              productId: product.id,
+              title: `প্রোডাক্ট দেখেছেন: ${product.name}`,
+              metadata: { slug: product.slug, price: product.price },
+            },
+          });
         })
         .catch(() => undefined);
     }
 
-    const [relatedProducts, topSellingProducts] = await Promise.all([
-      this.prisma.product.findMany({
-        where: {
-          isActive: true,
-          categoryId: product.categoryId,
-          NOT: { id: product.id },
-        },
-        take: 4,
-        include: { category: { select: { name: true, slug: true } } },
-      }),
-      this.prisma.product.findMany({
-        where: { isActive: true, isTopSelling: true },
-        take: 24,
-        include: { category: { select: { name: true, slug: true } } },
-      }),
-    ]);
+    const cachedProducts = publicStore.products || [];
+    const relatedProducts = cachedProducts
+      .filter((p) => p.categoryId === product.categoryId && p.id !== product.id)
+      .slice(0, 4);
+    const topSellingProducts = cachedProducts
+      .filter((p) => p.isTopSelling)
+      .slice(0, 24);
 
     return {
       product: this.serializeProduct(product),
-      relatedProducts: relatedProducts.map((p) => this.serializeProduct(p)),
-      topSellingProducts: topSellingProducts.map((p) =>
-        this.serializeProduct(p),
-      ),
+      relatedProducts,
+      topSellingProducts,
     };
   }
 

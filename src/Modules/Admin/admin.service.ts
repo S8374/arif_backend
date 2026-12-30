@@ -1,6 +1,7 @@
 import bcrypt from "bcrypt";
 import { Prisma, PrismaClient } from "@/prisma/generated/client";
 import { BadRequestError, ConflictError, NotFoundError } from "@/core/errors/AppError";
+import { invalidatePublicStoreCache } from "@/lib/storeCache";
 
 export class AdminServices {
   constructor(private readonly prisma: PrismaClient) {}
@@ -171,11 +172,13 @@ export class AdminServices {
   }
 
   public async updateSiteConfig(data: Record<string, any>) {
-    return this.prisma.siteConfig.upsert({
+    const updated = await this.prisma.siteConfig.upsert({
       where: { id: "default" },
       update: data,
       create: { id: "default", ...data },
     });
+    invalidatePublicStoreCache();
+    return updated;
   }
 
   // Navbar CRUD
@@ -193,7 +196,7 @@ export class AdminServices {
       });
       if (!parent) throw new NotFoundError("Parent navbar item");
     }
-    return this.prisma.navbarItem.create({
+    const created = await this.prisma.navbarItem.create({
       data: {
         label: data.label,
         href: data.href,
@@ -204,21 +207,26 @@ export class AdminServices {
       },
       include: { children: true },
     });
+    invalidatePublicStoreCache();
+    return created;
   }
 
   public async updateNavbarItem(id: string, data: Record<string, any>) {
     if (data.parentId === id) {
       throw new BadRequestError("কোনো মেনু নিজের সাব-মেনু হতে পারে না");
     }
-    return this.prisma.navbarItem.update({
+    const updated = await this.prisma.navbarItem.update({
       where: { id },
       data,
       include: { children: { orderBy: { sortOrder: "asc" } } },
     });
+    invalidatePublicStoreCache();
+    return updated;
   }
 
   public async deleteNavbarItem(id: string) {
     await this.prisma.navbarItem.delete({ where: { id } });
+    invalidatePublicStoreCache();
     return { deleted: true };
   }
 
@@ -228,29 +236,39 @@ export class AdminServices {
     sortOrder?: number;
     isActive?: boolean;
   }) {
-    return this.prisma.marqueeItem.create({ data });
+    const created = await this.prisma.marqueeItem.create({ data });
+    invalidatePublicStoreCache();
+    return created;
   }
 
   public async updateMarquee(id: string, data: Record<string, any>) {
-    return this.prisma.marqueeItem.update({ where: { id }, data });
+    const updated = await this.prisma.marqueeItem.update({ where: { id }, data });
+    invalidatePublicStoreCache();
+    return updated;
   }
 
   public async deleteMarquee(id: string) {
     await this.prisma.marqueeItem.delete({ where: { id } });
+    invalidatePublicStoreCache();
     return { deleted: true };
   }
 
   // Hero Slides CRUD
   public async createHeroSlide(data: any) {
-    return this.prisma.heroSlide.create({ data });
+    const created = await this.prisma.heroSlide.create({ data });
+    invalidatePublicStoreCache();
+    return created;
   }
 
   public async updateHeroSlide(id: string, data: any) {
-    return this.prisma.heroSlide.update({ where: { id }, data });
+    const updated = await this.prisma.heroSlide.update({ where: { id }, data });
+    invalidatePublicStoreCache();
+    return updated;
   }
 
   public async deleteHeroSlide(id: string) {
     await this.prisma.heroSlide.delete({ where: { id } });
+    invalidatePublicStoreCache();
     return { deleted: true };
   }
 
@@ -262,20 +280,25 @@ export class AdminServices {
     const existing = await this.prisma.homeSection.findUnique({ where: { key } });
     const finalKey = existing ? `${key}-${Date.now().toString().slice(-4)}` : key;
 
-    return this.prisma.homeSection.create({
+    const created = await this.prisma.homeSection.create({
       data: {
         ...data,
         key: finalKey,
       },
     });
+    invalidatePublicStoreCache();
+    return created;
   }
 
   public async updateSection(id: string, data: any) {
-    return this.prisma.homeSection.update({ where: { id }, data });
+    const updated = await this.prisma.homeSection.update({ where: { id }, data });
+    invalidatePublicStoreCache();
+    return updated;
   }
 
   public async deleteSection(id: string) {
     await this.prisma.homeSection.delete({ where: { id } });
+    invalidatePublicStoreCache();
     return { deleted: true };
   }
 
@@ -292,7 +315,7 @@ export class AdminServices {
     const existing = await this.prisma.category.findUnique({ where: { slug } });
     if (existing) slug = `${slug}-${Date.now().toString().slice(-4)}`;
 
-    return this.prisma.category.create({
+    const created = await this.prisma.category.create({
       data: {
         name: data.name,
         slug,
@@ -303,14 +326,18 @@ export class AdminServices {
       },
       include: { _count: { select: { products: true } } },
     });
+    invalidatePublicStoreCache();
+    return created;
   }
 
   public async updateCategory(id: string, data: Record<string, any>) {
-    return this.prisma.category.update({
+    const updated = await this.prisma.category.update({
       where: { id },
       data,
       include: { _count: { select: { products: true } } },
     });
+    invalidatePublicStoreCache();
+    return updated;
   }
 
   public async deleteCategory(id: string) {
@@ -323,6 +350,7 @@ export class AdminServices {
       );
     }
     await this.prisma.category.delete({ where: { id } });
+    invalidatePublicStoreCache();
     return { deleted: true };
   }
 
@@ -354,6 +382,7 @@ export class AdminServices {
       },
       include: { category: { select: { id: true, name: true, slug: true } } },
     });
+    invalidatePublicStoreCache();
     return this.serializeProduct(created);
   }
 
@@ -363,6 +392,7 @@ export class AdminServices {
       data,
       include: { category: { select: { id: true, name: true, slug: true } } },
     });
+    invalidatePublicStoreCache();
     return this.serializeProduct(updated);
   }
 
@@ -375,6 +405,7 @@ export class AdminServices {
         where: { id },
         data: { isActive: false },
       });
+      invalidatePublicStoreCache();
       return {
         archived: true,
         message:
@@ -382,6 +413,7 @@ export class AdminServices {
       };
     }
     await this.prisma.product.delete({ where: { id } });
+    invalidatePublicStoreCache();
     return { deleted: true, archived: false };
   }
 
@@ -587,7 +619,7 @@ export class AdminServices {
       throw new NotFoundError("Product");
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const created = await tx.review.create({
         data: {
           productId: product.id,
@@ -620,6 +652,8 @@ export class AdminServices {
 
       return created;
     });
+    invalidatePublicStoreCache();
+    return result;
   }
 
   public async deleteProductReview(reviewId: string) {
@@ -647,6 +681,7 @@ export class AdminServices {
       });
     });
 
+    invalidatePublicStoreCache();
     return { deleted: true };
   }
 }

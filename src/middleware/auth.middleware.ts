@@ -80,8 +80,9 @@ export function attachDeviceAndUser(prisma: PrismaClient) {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
       const hadDeviceCookie = Boolean(req.cookies?.[DEVICE_COOKIE_NAME]);
+      const incomingDeviceId = resolveIncomingDeviceId(req);
       if (!req.deviceId) {
-        let deviceId = resolveIncomingDeviceId(req);
+        let deviceId = incomingDeviceId;
         if (!deviceId) {
           deviceId = crypto.randomUUID();
           res.cookie(
@@ -137,6 +138,8 @@ export function attachDeviceAndUser(prisma: PrismaClient) {
         }
       }
 
+      req.isFreshGuest = !hadDeviceCookie && !incomingDeviceId && !req.currentUser;
+
       const userAgent =
         typeof req.headers["user-agent"] === "string"
           ? req.headers["user-agent"].slice(0, 300)
@@ -176,12 +179,8 @@ export function attachDeviceAndUser(prisma: PrismaClient) {
         }
       };
 
-      if (hadDeviceCookie) {
-        // Non-blocking heartbeat for returning device sessions to keep API ultra fast
-        void syncSession();
-      } else {
-        await syncSession();
-      }
+      // Non-blocking heartbeat/upsert so first-byte latency is never delayed by session logging
+      void syncSession();
 
       next();
     } catch (error) {

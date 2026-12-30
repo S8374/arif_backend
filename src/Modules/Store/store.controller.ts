@@ -24,8 +24,42 @@ export class StoreController extends BaseController {
     };
   }
 
+  public async publicBootstrap(req: Request, res: Response) {
+    res.setHeader(
+      "Cache-Control",
+      "public, s-maxage=60, stale-while-revalidate=300",
+    );
+    const data = await this.storeService.getPublicBootstrap();
+    return this.sendResponse(
+      req,
+      res,
+      "পাবলিক স্টোর তথ্য লোড হয়েছে",
+      HTTPStatusCode.OK,
+      data,
+    );
+  }
+
+  public async sessionState(req: Request, res: Response) {
+    res.setHeader("Cache-Control", "private, no-store");
+    const data = await this.storeService.getSessionState(
+      this.actor(req),
+      Boolean(req.isFreshGuest),
+    );
+    return this.sendResponse(
+      req,
+      res,
+      "সেশন তথ্য লোড হয়েছে",
+      HTTPStatusCode.OK,
+      data,
+    );
+  }
+
   public async bootstrap(req: Request, res: Response) {
-    const data = await this.storeService.getBootstrap(this.actor(req));
+    res.setHeader("Cache-Control", "private, no-store");
+    const data = await this.storeService.getBootstrap(
+      this.actor(req),
+      Boolean(req.isFreshGuest),
+    );
     return this.sendResponse(
       req,
       res,
@@ -36,6 +70,10 @@ export class StoreController extends BaseController {
   }
 
   public async getSiteConfig(req: Request, res: Response) {
+    res.setHeader(
+      "Cache-Control",
+      "public, s-maxage=60, stale-while-revalidate=300",
+    );
     const config = await this.storeService.getSiteConfigOrDefault();
     return this.sendResponse(
       req,
@@ -63,7 +101,18 @@ export class StoreController extends BaseController {
 
   public async getProductDetail(req: Request, res: Response) {
     const slug = String(req.params.slug || "");
-    const data = await this.storeService.getProductDetail(slug, this.actor(req));
+    const trackView = req.query.trackView !== "false";
+    if (!trackView) {
+      res.setHeader(
+        "Cache-Control",
+        "public, s-maxage=60, stale-while-revalidate=300",
+      );
+    }
+    const data = await this.storeService.getProductDetail(
+      slug,
+      this.actor(req),
+      trackView,
+    );
     return this.sendResponse(
       req,
       res,

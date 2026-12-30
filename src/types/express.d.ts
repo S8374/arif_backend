@@ -16,6 +16,7 @@ declare global {
       timedout?: boolean;
       abortSignal: AbortSignal;
       deviceId: string;
+      isFreshGuest?: boolean;
       currentUser?: RequestUser;
       validatedBody?: any;
       validatedQuery?: any;

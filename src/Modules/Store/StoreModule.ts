@@ -35,10 +35,17 @@ export class StoreModule extends BaseModule {
     const prisma = this.context.getService("prisma");
     const controller = this.getController<StoreController>("StoreController");
 
+    // Public CDN-cacheable routes (must stay cookie-free)
+    this.router.get(
+      "/public-bootstrap",
+      controller.publicBootstrap.bind(controller),
+    );
+    this.router.get("/site-config", controller.getSiteConfig.bind(controller));
+
     this.router.use(attachDeviceAndUser(prisma));
 
+    this.router.get("/session", controller.sessionState.bind(controller));
     this.router.get("/bootstrap", controller.bootstrap.bind(controller));
-    this.router.get("/site-config", controller.getSiteConfig.bind(controller));
     this.router.get(
       "/products",
       validateRequest(productQuerySchema),
