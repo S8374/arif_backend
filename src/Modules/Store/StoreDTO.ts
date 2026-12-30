@@ -92,7 +92,7 @@ export const submitInviteReviewSchema = {
 
 export const createQuestionSchema = {
   body: z.object({
-    question: z.string().trim().min(3, "অনুগ্রহ করে প্রশ্ন লিখুন").max(500),
+    question: z.string().trim().min(1, "অনুগ্রহ করে প্রশ্ন লিখুন").max(500),
   }),
 };
 
