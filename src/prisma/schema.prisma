@@ -231,7 +231,7 @@ model Product {
   discountPercentage Int?
   image              String
   images             String[]
-  rating             Float             @default(4.9)
+  rating             Float             @default(0)
   reviewsCount       Int               @default(0)
   isNew              Boolean           @default(false)
   isFeatured         Boolean           @default(false)
@@ -245,6 +245,7 @@ model Product {
   bengaliHighlights  String[]
   sizes              String[]          @default(["৫০", "৫২", "৫৪", "৫৬"])
   sizeLabel          String            @default("লং সাইজ")
+  sizeChart          Json?
   packageOptions     Json?
   colors             Json?
   tags               String[]

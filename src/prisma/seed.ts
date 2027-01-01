@@ -602,8 +602,8 @@ export async function runSeed() {
         images: isBag
           ? [p.image, IMG_BAG_HANDBAG, IMG_BAG_TOTE_BROWN, IMG_BAG_DESIGNER]
           : [p.image, IMG_MAROON_GOWN, IMG_BLACK_EMBROIDERED_ABAYA, IMG_SAGE_GOWN],
-        rating: 4.9,
-        reviewsCount: 2,
+        rating: 0,
+        reviewsCount: 0,
         isNew: Boolean(p.isNew),
         isFeatured: Boolean(p.isFeatured),
         isTopSelling: Boolean(p.isTopSelling),
@@ -673,6 +673,10 @@ export async function runSeed() {
             verified: true,
           },
         ],
+      });
+      await prisma.product.update({
+        where: { id: sabihaBlack.id },
+        data: { rating: 5, reviewsCount: 2 },
       });
     }
   }

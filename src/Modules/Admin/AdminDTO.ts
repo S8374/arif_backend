@@ -208,6 +208,18 @@ export const upsertProductSchema = {
     bengaliHighlights: z.array(z.string().trim().max(300)).default([]),
     sizes: z.array(z.string().trim().max(40)).default(["৫০", "৫২", "৫৪", "৫৬"]),
     sizeLabel: z.string().trim().max(80).default("লং সাইজ"),
+    sizeChart: z
+      .object({
+        title: z.string().trim().max(160).optional().default(""),
+        headers: z.array(z.string().trim().max(80)).max(12).default([]),
+        rows: z
+          .array(z.array(z.string().trim().max(160)).max(12))
+          .max(40)
+          .default([]),
+        note: z.string().trim().max(400).optional().default(""),
+      })
+      .nullable()
+      .optional(),
     packageOptions: z
       .array(
         z.object({

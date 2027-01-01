@@ -17,8 +17,37 @@ export class AdminServices {
   }
 
   private serializeProduct(p: any) {
+    const rawReviews = Array.isArray(p.reviews) ? p.reviews : null;
+    const computedCount =
+      rawReviews !== null
+        ? rawReviews.length
+        : typeof p._count?.reviews === "number"
+          ? p._count.reviews
+          : typeof p.reviewsCount === "number"
+            ? p.reviewsCount
+            : 0;
+    const computedRating =
+      rawReviews && rawReviews.length > 0
+        ? Number(
+            (
+              rawReviews.reduce(
+                (acc: number, r: { rating?: number }) => acc + Number(r.rating || 5),
+                0,
+              ) / rawReviews.length
+            ).toFixed(1),
+          )
+        : computedCount > 0 && typeof p.rating === "number"
+          ? Number(p.rating.toFixed(1))
+          : 0;
+
+    const { reviews: _omitReviews, _count: _omitCount, ...rest } = p;
+    void _omitReviews;
+    void _omitCount;
+
     return {
-      ...p,
+      ...rest,
+      reviewsCount: computedCount,
+      rating: computedRating,
       category:
         typeof p.category === "string" ? p.category : p.category?.name || "",
       categorySlug: p.category?.slug || p.categorySlug || "",
@@ -59,7 +88,10 @@ export class AdminServices {
       }),
       this.prisma.product.findMany({
         orderBy: { createdAt: "desc" },
-        include: { category: { select: { id: true, name: true, slug: true } } },
+        include: {
+          category: { select: { id: true, name: true, slug: true } },
+          reviews: { select: { rating: true } },
+        },
       }),
       this.prisma.order.findMany({
         orderBy: { createdAt: "desc" },
@@ -394,8 +426,19 @@ export class AdminServices {
           { label: "শুধু বোরকা", price: data.price },
           { label: "হিজাব সহ", price: data.price + 200 },
         ]) as Prisma.InputJsonValue,
+        ...(data.sizeChart !== undefined
+          ? {
+              sizeChart:
+                data.sizeChart === null
+                  ? Prisma.JsonNull
+                  : (data.sizeChart as Prisma.InputJsonValue),
+            }
+          : {}),
       },
-      include: { category: { select: { id: true, name: true, slug: true } } },
+      include: {
+        category: { select: { id: true, name: true, slug: true } },
+        reviews: { select: { rating: true } },
+      },
     });
     invalidatePublicStoreCache();
     return this.serializeProduct(created);
@@ -438,10 +481,17 @@ export class AdminServices {
       }
     }
 
+    if (nextData.sizeChart === null) {
+      nextData.sizeChart = Prisma.JsonNull;
+    }
+
     const updated = await this.prisma.product.update({
       where: { id },
       data: nextData,
-      include: { category: { select: { id: true, name: true, slug: true } } },
+      include: {
+        category: { select: { id: true, name: true, slug: true } },
+        reviews: { select: { rating: true } },
+      },
     });
     invalidatePublicStoreCache();
     return this.serializeProduct(updated);
@@ -729,7 +779,7 @@ export class AdminServices {
       await tx.product.update({
         where: { id: existing.productId },
         data: {
-          rating: stats._count.id > 0 ? Number((stats._avg.rating || 5).toFixed(1)) : 4.9,
+          rating: stats._count.id > 0 ? Number((stats._avg.rating || 5).toFixed(1)) : 0,
           reviewsCount: stats._count.id,
         },
       });
