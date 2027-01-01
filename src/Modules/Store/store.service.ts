@@ -56,6 +56,45 @@ export class StoreServices {
     return product.price;
   }
 
+  private compareProductsByEngagement(
+    a: {
+      reviewsCount?: number | null;
+      rating?: number | null;
+      viewerCount?: number | null;
+      isTopSelling?: boolean | null;
+      isFeatured?: boolean | null;
+      createdAt?: Date | string | null;
+    },
+    b: {
+      reviewsCount?: number | null;
+      rating?: number | null;
+      viewerCount?: number | null;
+      isTopSelling?: boolean | null;
+      isFeatured?: boolean | null;
+      createdAt?: Date | string | null;
+    },
+  ): number {
+    const revDiff = (b.reviewsCount || 0) - (a.reviewsCount || 0);
+    if (revDiff !== 0) return revDiff;
+
+    if ((a.reviewsCount || 0) > 0 || (b.reviewsCount || 0) > 0) {
+      const ratingDiff = (b.rating || 0) - (a.rating || 0);
+      if (Math.abs(ratingDiff) > 0.01) return ratingDiff;
+    }
+
+    const viewDiff = (b.viewerCount || 0) - (a.viewerCount || 0);
+    if (viewDiff !== 0) return viewDiff;
+
+    const badgeDiff =
+      Number(Boolean(b.isTopSelling || b.isFeatured)) -
+      Number(Boolean(a.isTopSelling || a.isFeatured));
+    if (badgeDiff !== 0) return badgeDiff;
+
+    const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    return timeB - timeA;
+  }
+
   private serializeProduct(p: any) {
     const rawReviews = Array.isArray(p.reviews) ? p.reviews : null;
     const computedCount =
@@ -250,6 +289,10 @@ export class StoreServices {
         }),
       ]);
 
+      const serializedProducts = products
+        .map((p) => this.serializeProduct(p))
+        .sort((a, b) => this.compareProductsByEngagement(a, b));
+
       return {
         siteConfig,
         navbarItems,
@@ -257,7 +300,7 @@ export class StoreServices {
         heroSlides,
         categories,
         sections,
-        products: products.map((p) => this.serializeProduct(p)),
+        products: serializedProducts,
       };
     });
   }
@@ -386,15 +429,18 @@ export class StoreServices {
         ? [{ price: "asc" }]
         : query.sort === "price_desc"
           ? [{ price: "desc" }]
-          : query.sort === "rating"
-            ? [{ rating: "desc" }, { reviewsCount: "desc" }]
-            : query.sort === "best_selling"
-              ? [
+          : query.sort === "newest"
+            ? [{ createdAt: "desc" }]
+            : query.sort === "rating"
+              ? [{ reviewsCount: "desc" }, { rating: "desc" }, { viewerCount: "desc" }]
+              : [
+                  { reviewsCount: "desc" },
+                  { rating: "desc" },
+                  { viewerCount: "desc" },
                   { isTopSelling: "desc" },
                   { isFeatured: "desc" },
-                  { reviewsCount: "desc" },
-                ]
-              : [{ createdAt: "desc" }];
+                  { createdAt: "desc" },
+                ];
 
     let items = await this.prisma.product.findMany({
       where,
@@ -444,7 +490,16 @@ export class StoreServices {
       }
 
       if (!query.sort || query.sort === "smart" || query.sort === "best_selling") {
-        items = scored.sort((a, b) => b.s - a.s).map((entry) => entry.p);
+        items = scored
+          .sort(
+            (a, b) =>
+              b.s - a.s ||
+              this.compareProductsByEngagement(
+                this.serializeProduct(a.p),
+                this.serializeProduct(b.p),
+              ),
+          )
+          .map((entry) => entry.p);
       } else {
         items = scored.map((entry) => entry.p);
       }
@@ -489,20 +544,29 @@ export class StoreServices {
           .filter(Boolean);
 
         items = [...items].sort((a, b) => {
-          const score = (p: (typeof items)[number]) => {
+          const serA = this.serializeProduct(a);
+          const serB = this.serializeProduct(b);
+          const score = (p: typeof serA) => {
+            const realRevCount = p.reviewsCount || 0;
+            const realRating = realRevCount > 0 ? p.rating || 0 : 0;
             let s =
               (searchScores.get(p.id) || 0) * 1.5 +
+              realRevCount * 16 +
+              realRating * 2.5 +
+              Math.min(18, Math.round((p.viewerCount || 0) * 0.25)) +
               (p.isTopSelling ? 8 : 0) +
-              (p.isFeatured ? 5 : 0) +
-              (p.rating || 4.8);
+              (p.isFeatured ? 5 : 0);
             if (wishedSet.has(p.id)) s += 20;
             if (interactedProductIds.has(p.id)) s += 15;
-            const hay = `${p.name} ${p.fabric || ""} ${p.category?.name || ""}`.toLowerCase();
+            const hay = `${p.name} ${p.fabric || ""} ${p.category || ""}`.toLowerCase();
             if (searchTerms.some((t) => hay.includes(t))) s += 24;
             if (!p.inStock) s -= 25;
             return s;
           };
-          return score(b) - score(a);
+          return (
+            score(serB) - score(serA) ||
+            this.compareProductsByEngagement(serA, serB)
+          );
         });
       }
     }
@@ -521,7 +585,16 @@ export class StoreServices {
         .catch(() => undefined);
     }
 
-    return items.map((p) => this.serializeProduct(p));
+    const serialized = items.map((p) => this.serializeProduct(p));
+    if (
+      !query.search?.trim() &&
+      (!query.sort || query.sort === "best_selling" || query.sort === "rating" || query.sort === "smart")
+    ) {
+      if (query.sort !== "smart") {
+        serialized.sort((a, b) => this.compareProductsByEngagement(a, b));
+      }
+    }
+    return serialized;
   }
 
   public async getProductDetail(
@@ -566,16 +639,22 @@ export class StoreServices {
         })
         .then((recentView) => {
           if (recentView) return;
-          return this.prisma.userActivity.create({
-            data: {
-              deviceId: actor.deviceId,
-              userId: actor.userId ?? null,
-              actionType: "VIEW_PRODUCT",
-              productId: product.id,
-              title: `প্রোডাক্ট দেখেছেন: ${product.name}`,
-              metadata: { slug: product.slug, price: product.price },
-            },
-          });
+          return Promise.all([
+            this.prisma.userActivity.create({
+              data: {
+                deviceId: actor.deviceId,
+                userId: actor.userId ?? null,
+                actionType: "VIEW_PRODUCT",
+                productId: product.id,
+                title: `প্রোডাক্ট দেখেছেন: ${product.name}`,
+                metadata: { slug: product.slug, price: product.price },
+              },
+            }),
+            this.prisma.product.update({
+              where: { id: product.id },
+              data: { viewerCount: { increment: 1 } },
+            }),
+          ]);
         })
         .catch(() => undefined);
     }
