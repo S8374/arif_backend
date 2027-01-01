@@ -349,7 +349,7 @@ export class AdminServices {
     return { deleted: true };
   }
 
-  // Categories CRUD
+  // Categories CRUD — automatically creates, syncs & cleans up the matching Homepage Section
   public async createCategory(data: {
     name: string;
     slug?: string;
@@ -362,27 +362,138 @@ export class AdminServices {
     const existing = await this.prisma.category.findUnique({ where: { slug } });
     if (existing) slug = `${slug}-${Date.now().toString().slice(-4)}`;
 
-    const created = await this.prisma.category.create({
-      data: {
-        name: data.name,
-        slug,
-        image: data.image,
-        sortOrder: data.sortOrder ?? 0,
-        isActive: data.isActive ?? true,
-        showInStrip: data.showInStrip ?? true,
-      },
-      include: { _count: { select: { products: true } } },
+    const created = await this.prisma.$transaction(async (tx) => {
+      const cat = await tx.category.create({
+        data: {
+          name: data.name,
+          slug,
+          image: data.image,
+          sortOrder: data.sortOrder ?? 0,
+          isActive: data.isActive ?? true,
+          showInStrip: data.showInStrip ?? true,
+        },
+        include: { _count: { select: { products: true } } },
+      });
+
+      const existingSection = await tx.homeSection.findFirst({
+        where: {
+          filterType: "category",
+          filterCategorySlug: cat.slug,
+        },
+      });
+      if (!existingSection) {
+        const keyTaken = await tx.homeSection.findUnique({
+          where: { key: cat.slug },
+        });
+        const sectionKey = keyTaken
+          ? `${cat.slug}-${Date.now().toString().slice(-4)}`
+          : cat.slug;
+        await tx.homeSection.create({
+          data: {
+            key: sectionKey,
+            title: cat.name,
+            subtitle: null,
+            filterType: "category",
+            filterCategorySlug: cat.slug,
+            initialLimit: 8,
+            sortOrder: (cat.sortOrder ?? 10) + 10,
+            isVisible: cat.isActive ?? true,
+          },
+        });
+      }
+
+      return cat;
     });
+
     invalidatePublicStoreCache();
     return created;
   }
 
   public async updateCategory(id: string, data: Record<string, any>) {
-    const updated = await this.prisma.category.update({
-      where: { id },
-      data,
-      include: { _count: { select: { products: true } } },
+    const before = await this.prisma.category.findUnique({ where: { id } });
+    if (!before) {
+      throw new NotFoundError("Category");
+    }
+
+    const patch: Record<string, any> = { ...data };
+    if (typeof data.slug === "string" && data.slug.trim()) {
+      let nextSlug = this.toSlug(data.slug, "cat");
+      if (nextSlug !== before.slug) {
+        const clash = await this.prisma.category.findUnique({
+          where: { slug: nextSlug },
+        });
+        if (clash && clash.id !== id) {
+          nextSlug = `${nextSlug}-${Date.now().toString().slice(-4)}`;
+        }
+      }
+      patch.slug = nextSlug;
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const cat = await tx.category.update({
+        where: { id },
+        data: patch,
+        include: { _count: { select: { products: true } } },
+      });
+
+      const linkedSections = await tx.homeSection.findMany({
+        where: {
+          filterType: "category",
+          filterCategorySlug: before.slug,
+        },
+      });
+
+      if (linkedSections.length === 0) {
+        const keyTaken = await tx.homeSection.findUnique({
+          where: { key: cat.slug },
+        });
+        const sectionKey = keyTaken
+          ? `${cat.slug}-${Date.now().toString().slice(-4)}`
+          : cat.slug;
+        await tx.homeSection.create({
+          data: {
+            key: sectionKey,
+            title: cat.name,
+            subtitle: null,
+            filterType: "category",
+            filterCategorySlug: cat.slug,
+            initialLimit: 8,
+            sortOrder: (cat.sortOrder ?? 10) + 10,
+            isVisible: cat.isActive ?? true,
+          },
+        });
+      } else {
+        for (const sec of linkedSections) {
+          const secPatch: Record<string, any> = {};
+          if (cat.slug !== before.slug) {
+            secPatch.filterCategorySlug = cat.slug;
+            if (sec.key === before.slug) {
+              const keyClash = await tx.homeSection.findUnique({
+                where: { key: cat.slug },
+              });
+              if (!keyClash || keyClash.id === sec.id) {
+                secPatch.key = cat.slug;
+              }
+            }
+          }
+          if (typeof patch.name === "string" && sec.title === before.name) {
+            secPatch.title = cat.name;
+          }
+          if (typeof patch.isActive === "boolean") {
+            secPatch.isVisible = cat.isActive;
+          }
+          if (Object.keys(secPatch).length > 0) {
+            await tx.homeSection.update({
+              where: { id: sec.id },
+              data: secPatch,
+            });
+          }
+        }
+      }
+
+      return cat;
     });
+
     invalidatePublicStoreCache();
     return updated;
   }
@@ -393,10 +504,16 @@ export class AdminServices {
     });
     if (count > 0) {
       throw new ConflictError(
-        `এই ক্যাটাগরিতে ${count}টি প্রোডাক্ট রয়েছে। আগে প্রোডাক্টগুলোর ক্যাটাগরি পরিবর্তন করুন অথবা ক্যাটাগরিটি নিষ্ক্রিয় করুন।`,
+        "এই ক্যাটাগরির অধীনে প্রোডাক্ট রয়েছে। আগে প্রোডাক্ট অন্য ক্যাটাগরিতে সরান বা ডিলিট করুন।",
       );
     }
-    await this.prisma.category.delete({ where: { id } });
+    const deleted = await this.prisma.category.delete({ where: { id } });
+    await this.prisma.homeSection.deleteMany({
+      where: {
+        filterType: "category",
+        filterCategorySlug: deleted.slug,
+      },
+    });
     invalidatePublicStoreCache();
     return { deleted: true };
   }
