@@ -358,7 +358,7 @@ export class AdminServices {
     isActive?: boolean;
     showInStrip?: boolean;
   }) {
-    let slug = this.toSlug(data.slug || data.name, "cat");
+    let slug = this.toSlug(data.name, "cat");
     const existing = await this.prisma.category.findUnique({ where: { slug } });
     if (existing) slug = `${slug}-${Date.now().toString().slice(-4)}`;
 
@@ -415,19 +415,9 @@ export class AdminServices {
       throw new NotFoundError("Category");
     }
 
+    // Lock slug on update — slugs are auto-created on creation and never edited afterward
     const patch: Record<string, any> = { ...data };
-    if (typeof data.slug === "string" && data.slug.trim()) {
-      let nextSlug = this.toSlug(data.slug, "cat");
-      if (nextSlug !== before.slug) {
-        const clash = await this.prisma.category.findUnique({
-          where: { slug: nextSlug },
-        });
-        if (clash && clash.id !== id) {
-          nextSlug = `${nextSlug}-${Date.now().toString().slice(-4)}`;
-        }
-      }
-      patch.slug = nextSlug;
-    }
+    delete patch.slug;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const cat = await tx.category.update({
@@ -520,7 +510,7 @@ export class AdminServices {
 
   // Products CRUD
   public async createProduct(data: any) {
-    let slug = this.toSlug(data.slug || data.name, "product");
+    let slug = this.toSlug(data.name, "product");
     const existing = await this.prisma.product.findUnique({ where: { slug } });
     if (existing) slug = `${slug}-${Date.now().toString().slice(-4)}`;
 
@@ -562,24 +552,9 @@ export class AdminServices {
   }
 
   public async updateProduct(id: string, data: any) {
+    // Lock product slug on update so existing URLs never break
     const nextData: Record<string, any> = { ...data };
-    if (typeof nextData.slug === "string") {
-      const trimmedSlug = nextData.slug.trim();
-      if (trimmedSlug) {
-        const cleanSlug = this.toSlug(trimmedSlug, "product");
-        const clash = await this.prisma.product.findFirst({
-          where: { slug: cleanSlug, NOT: { id } },
-          select: { id: true },
-        });
-        nextData.slug = clash
-          ? `${cleanSlug}-${Date.now().toString().slice(-4)}`
-          : cleanSlug;
-      } else {
-        delete nextData.slug;
-      }
-    } else if (nextData.slug === null) {
-      delete nextData.slug;
-    }
+    delete nextData.slug;
 
     if (
       nextData.discountPercentage === undefined &&
