@@ -641,14 +641,17 @@ export class AdminServices {
 
   // Q&A Management
   public async answerQuestion(id: string, answer: string) {
-    return this.prisma.productQuestion.update({
+    const updated = await this.prisma.productQuestion.update({
       where: { id },
       data: { answer },
     });
+    invalidatePublicStoreCache();
+    return updated;
   }
 
   public async deleteQuestion(id: string) {
     await this.prisma.productQuestion.delete({ where: { id } });
+    invalidatePublicStoreCache();
     return { deleted: true };
   }
 

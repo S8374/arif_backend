@@ -57,6 +57,39 @@ export class AuthController extends BaseController {
       });
       setAuthCookie(res, refreshedToken);
     }
+
+    const isLite = req.query.lite === "1" || req.query.lite === "true";
+    if (isLite) {
+      const u = req.currentUser;
+      const fullName = u
+        ? `${u.firstName || ""} ${u.lastName || ""}`.trim() ||
+          (u.email?.includes("@phone.") ? u.phone || "Customer" : u.email)
+        : "";
+      return this.sendResponse(
+        req,
+        res,
+        "সেশন তথ্য লোড হয়েছে",
+        HTTPStatusCode.OK,
+        {
+          authenticated: Boolean(u),
+          user: u
+            ? {
+                id: u.id,
+                email: u.email,
+                role: u.role,
+                firstName: u.firstName,
+                lastName: u.lastName,
+                displayName: fullName,
+                name: fullName,
+                phone: u.phone ?? null,
+              }
+            : null,
+          deviceId: req.deviceId,
+          recentActivities: [],
+        },
+      );
+    }
+
     const data = await this.authService.getMe(
       req.currentUser?.id,
       req.deviceId,

@@ -57,8 +57,42 @@ export class StoreServices {
   }
 
   private serializeProduct(p: any) {
+    const rawReviews = Array.isArray(p.reviews) ? p.reviews : null;
+    const computedCount =
+      rawReviews !== null
+        ? rawReviews.length
+        : typeof p._count?.reviews === "number"
+          ? p._count.reviews
+          : typeof p.reviewsCount === "number"
+            ? p.reviewsCount
+            : 0;
+    const computedRating =
+      rawReviews && rawReviews.length > 0
+        ? Number(
+            (
+              rawReviews.reduce(
+                (acc: number, r: { rating?: number }) => acc + Number(r.rating || 5),
+                0,
+              ) / rawReviews.length
+            ).toFixed(1),
+          )
+        : computedCount > 0 && typeof p.rating === "number"
+          ? Number(p.rating.toFixed(1))
+          : 0;
+
+    const keepFullReviews =
+      rawReviews !== null &&
+      (rawReviews.length === 0 || "comment" in rawReviews[0]);
+
+    const { reviews: _omitReviews, _count: _omitCount, ...rest } = p;
+    void _omitReviews;
+    void _omitCount;
+
     return {
-      ...p,
+      ...rest,
+      ...(keepFullReviews ? { reviews: rawReviews } : {}),
+      reviewsCount: computedCount,
+      rating: computedRating,
       category: p.category?.name || p.categoryName || "",
       categorySlug: p.category?.slug || p.categorySlug || "",
     };
@@ -211,6 +245,7 @@ export class StoreServices {
           orderBy: { createdAt: "desc" },
           include: {
             category: { select: { id: true, name: true, slug: true } },
+            reviews: { select: { rating: true } },
           },
         }),
       ]);
@@ -364,7 +399,10 @@ export class StoreServices {
     let items = await this.prisma.product.findMany({
       where,
       orderBy,
-      include: { category: { select: { id: true, name: true, slug: true } } },
+      include: {
+        category: { select: { id: true, name: true, slug: true } },
+        reviews: { select: { rating: true } },
+      },
     });
 
     // Authentic multi-word, prefix & typo-tolerant scoring across all product fields
@@ -931,21 +969,24 @@ export class StoreServices {
     data: CreateQuestionDTO,
     actor: ActorContext,
   ) {
-    const product = await this.prisma.product.findUnique({
-      where: { id: productId },
+    const isUuid = UUID_REGEX.test(productId);
+    const product = await this.prisma.product.findFirst({
+      where: isUuid ? { id: productId } : { slug: productId },
     });
     if (!product) {
       throw new NotFoundError("Product");
     }
 
-    return this.prisma.productQuestion.create({
+    const created = await this.prisma.productQuestion.create({
       data: {
         productId: product.id,
-        deviceId: actor.deviceId,
+        deviceId: actor.deviceId || null,
         userId: actor.userId ?? null,
         question: data.question,
       },
     });
+    invalidatePublicStoreCache();
+    return created;
   }
 
   public async validateCoupon(data: ValidateCouponDTO) {

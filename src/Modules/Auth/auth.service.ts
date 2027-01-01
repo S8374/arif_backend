@@ -361,7 +361,7 @@ export class AuthServices {
   }
 
   public async getMe(userId: string | undefined, deviceId: string) {
-    const recentActivities = await this.prisma.userActivity.findMany({
+    const activityQuery = this.prisma.userActivity.findMany({
       where: userId
         ? { OR: [{ userId }, { deviceId }] }
         : { deviceId },
@@ -381,6 +381,7 @@ export class AuthServices {
     });
 
     if (!userId) {
+      const recentActivities = await activityQuery;
       return {
         authenticated: false,
         user: null,
@@ -389,9 +390,15 @@ export class AuthServices {
       };
     }
 
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-    });
+    const [recentActivities, user, deviceCount] = await Promise.all([
+      activityQuery,
+      this.prisma.user.findUnique({
+        where: { id: userId },
+      }),
+      this.prisma.deviceSession.count({
+        where: { userId },
+      }),
+    ]);
 
     if (!user || user.isDeleted) {
       return {
@@ -401,10 +408,6 @@ export class AuthServices {
         recentActivities,
       };
     }
-
-    const deviceCount = await this.prisma.deviceSession.count({
-      where: { userId },
-    });
 
     return {
       authenticated: true,
